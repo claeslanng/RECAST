@@ -1,0 +1,6 @@
+build/
+out/
+renders/
+tools/pluginval/
+*.log
+.vs/
