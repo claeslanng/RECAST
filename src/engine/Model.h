@@ -1,0 +1,66 @@
+#pragma once
+#include <vector>
+#include <cstdint>
+#include <string>
+
+namespace spectra
+{
+/** Analysis result for one audio channel.
+
+    Partials are stored on a dense [frame][slot] grid. A "slot" is one oscillator:
+    each tracked partial lives in one slot for its whole life, so a slot's values
+    are continuous from frame to frame. Slots are sorted by importance, so the
+    first N slots are the N most important partials ("Partials" knob = slot limit). */
+struct ChannelModel
+{
+    int numFrames = 0;
+    int numSlots  = 0;
+
+    std::vector<float> amp;      // [f * numSlots + s] linear peak amplitude at frame centre, 0 = silent
+    std::vector<float> ratio;    // [f * numSlots + s] frequency / f0 to use from frame f to f+1
+    std::vector<float> phase;    // [f * numSlots + s] measured phase at the frame centre (radians)
+    std::vector<uint16_t> activeEnd; // [f] 1 + highest slot that is active at frame f or f+1
+
+    // Noise layer: spectral envelope of the residual on its own frame grid.
+    std::vector<float> noise;    // [nf * numBands + b] amplitude per FFT bin (linear)
+    int numNoiseFrames = 0;
+
+    // Transient layer: the first few ms of the residual, played back as a sample.
+    std::vector<float> transient;
+
+    float a (int f, int s) const     { return amp[(size_t) f * numSlots + s]; }
+    float r (int f, int s) const     { return ratio[(size_t) f * numSlots + s]; }
+    float ph (int f, int s) const    { return phase[(size_t) f * numSlots + s]; }
+};
+
+struct Model
+{
+    // Timing (analysis grid; independent of the playback sample rate)
+    double sampleRate = 44100.0;  // rate the analysis ran at
+    int    N   = 2048;            // sine analysis window
+    int    hop = 512;             // sine frame hop; frame i is centred at sample i*hop - N/2
+    int    noiseN = 1024;         // noise STFT size
+    int    noiseHop = 256;        // noise frame j is centred at sample j*noiseHop
+    int    numSamples = 0;        // original length
+    double f0 = 130.8128;
+    bool   pitched = false;
+
+    // Noise bands: shared layout for all channels. Band b covers bins [bandLo[b], bandLo[b+1]).
+    int numBands = 0;
+    std::vector<float> bandCentreHz;   // centre frequency of each band
+    std::vector<float> bandCoherence;  // L/R correlation of the residual per band (-1..1), stereo only
+
+    // Transient layer
+    int transientLength = 0;      // samples at sampleRate
+    int transientFade = 0;        // crossfade length at the end of the transient
+
+    int numChannels = 0;
+    ChannelModel ch[2];
+
+    double lengthSeconds() const { return numSamples / sampleRate; }
+    double frameTime (double frame) const { return (frame * hop - N * 0.5) / sampleRate; }
+    double timeToFrame (double seconds) const { return (seconds * sampleRate + N * 0.5) / hop; }
+    double timeToNoiseFrame (double seconds) const { return seconds * sampleRate / noiseHop; }
+    int maxSlots() const { int m = 0; for (int c = 0; c < numChannels; ++c) m = m > ch[c].numSlots ? m : ch[c].numSlots; return m; }
+};
+}

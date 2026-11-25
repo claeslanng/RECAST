@@ -1,0 +1,197 @@
+#include "Synth.h"
+#include "Analysis.h"
+#include <algorithm>
+#include <cmath>
+
+namespace spectra
+{
+namespace
+{
+constexpr double twoPi = 6.283185307179586476925286766559;
+
+inline uint32_t xorshift (uint32_t& s) noexcept
+{
+    s ^= s << 13; s ^= s >> 17; s ^= s << 5;
+    return s;
+}
+}
+
+void NoiseBank::prepare (double outRate)
+{
+    rate = outRate;
+    Ns = detail::noiseFftFor (outRate);
+    Hs = Ns / 4;
+    order = 0;
+    while ((1 << order) < Ns) ++order;
+    fft = std::make_unique<juce::dsp::FFT> (order);
+    window.resize ((size_t) Ns);
+    double s2 = 0.0;
+    for (int i = 0; i < Ns; ++i)
+    {
+        window[(size_t) i] = (float) (0.5 - 0.5 * std::cos (twoPi * i / Ns));
+        s2 += (double) window[(size_t) i] * window[(size_t) i];
+    }
+    // Per-bin magnitude for "white noise of variance q" after windowed overlap-add (see Analysis step 7).
+    scale = std::sqrt ((double) Ns * Hs / s2);
+    for (int c = 0; c < 2; ++c)
+    {
+        acc[c].assign ((size_t) Ns, 0.0f);
+        ready[c].assign ((size_t) Hs, 0.0f);
+        mag[c].assign ((size_t) Ns / 2 + 1, 0.0f);
+    }
+    buf.assign ((size_t) Ns * 2, 0.0f);
+    specL.assign ((size_t) Ns + 2, 0.0f);
+    specRv.assign ((size_t) Ns + 2, 0.0f);
+    coh.assign ((size_t) Ns / 2 + 1, 1.0f);
+    reset (1);
+}
+
+void NoiseBank::reset (uint32_t seed)
+{
+    for (int c = 0; c < 2; ++c)
+    {
+        std::fill (acc[c].begin(), acc[c].end(), 0.0f);
+        std::fill (ready[c].begin(), ready[c].end(), 0.0f);
+    }
+    readyPos = readyLen = 0;
+    primed = false;
+    rng = seed * 2654435761u + 12345u;
+    if (rng == 0) rng = 1;
+    lastGain = -1.0f;
+}
+
+void NoiseBank::synthFrame (const Model& m, double centreTime, double pitchRatio) noexcept
+{
+    const int chans = m.numChannels;
+    const int B = m.numBands;
+    const int half = Ns / 2;
+    if (B == 0) return;
+
+    // Envelope at this time (linear interpolation between noise frames, fading to 0 outside).
+    const double nf = m.timeToNoiseFrame (centreTime);
+    const int NF = m.ch[0].numNoiseFrames;
+    const double rateScale = std::sqrt (rate / m.sampleRate) * scale;
+    float bandVal[2][256];
+    const int Bc = std::min (B, 256);
+    for (int c = 0; c < chans; ++c)
+    {
+        const auto& nz = m.ch[c].noise;
+        for (int b = 0; b < Bc; ++b)
+        {
+            auto at = [&] (int f) -> float { return (f >= 0 && f < NF) ? nz[(size_t) f * B + b] : 0.0f; };
+            const int f0 = (int) std::floor (nf);
+            const float fr = (float) (nf - f0);
+            bandVal[c][b] = (at (f0) + fr * (at (f0 + 1) - at (f0))) * (float) rateScale;
+        }
+    }
+
+    // Spread band values over bins (linear in band index between band centres).
+    const auto& centres = m.bandCentreHz;
+    int band = 0;
+    for (int k = 0; k <= half; ++k)
+    {
+        const double fHz = k * rate / Ns / pitchRatio;
+        while (band + 1 < Bc && centres[(size_t) band + 1] <= fHz) ++band;
+        float v[2];
+        if (fHz <= centres[0])
+            for (int c = 0; c < chans; ++c) v[c] = bandVal[c][0];
+        else if (band + 1 >= Bc)
+            for (int c = 0; c < chans; ++c) v[c] = fHz > m.sampleRate * 0.5 ? 0.0f : bandVal[c][Bc - 1];
+        else
+        {
+            const float fr = (float) ((fHz - centres[(size_t) band]) / (centres[(size_t) band + 1] - centres[(size_t) band]));
+            for (int c = 0; c < chans; ++c) v[c] = bandVal[c][band] + fr * (bandVal[c][band + 1] - bandVal[c][band]);
+        }
+        for (int c = 0; c < chans; ++c) mag[c][(size_t) k] = v[c];
+        coh[(size_t) k] = chans > 1 ? m.bandCoherence[(size_t) std::min (band, Bc - 1)] : 1.0f;
+    }
+
+    // Random phases; the right channel is partly correlated with the left as measured.
+    const auto& tab = SinCosTable::instance();
+    auto randomUnit = [&] (float& re, float& im)
+    {
+        const uint32_t r = xorshift (rng);
+        const int idx = (int) (r >> 19);          // 13 bits: 0 .. 8191 over the full circle
+        if (idx < SinCosTable::size) { re = tab.c[idx]; im = tab.s[idx]; }
+        else { re = -tab.c[idx - SinCosTable::size]; im = -tab.s[idx - SinCosTable::size]; }
+    };
+    float* specR = chans > 1 ? specRv.data() : nullptr;
+
+    for (int k = 0; k <= half; ++k)
+    {
+        float ur, ui;
+        randomUnit (ur, ui);
+        if (k == 0 || k == half) { ur = ur >= 0 ? 1.0f : -1.0f; ui = 0.0f; }
+        specL[(size_t) 2 * k] = mag[0][(size_t) k] * ur;
+        specL[(size_t) 2 * k + 1] = mag[0][(size_t) k] * ui;
+        if (specR != nullptr)
+        {
+            float vr, vi;
+            randomUnit (vr, vi);
+            if (k == 0 || k == half) { vr = vr >= 0 ? 1.0f : -1.0f; vi = 0.0f; }
+            const float cc = coh[(size_t) k];
+            const float sc = std::sqrt (std::max (0.0f, 1.0f - cc * cc));
+            specR[2 * k] = mag[1][(size_t) k] * (cc * ur + sc * vr);
+            specR[2 * k + 1] = mag[1][(size_t) k] * (cc * ui + sc * vi);
+        }
+    }
+
+    for (int c = 0; c < chans; ++c)
+    {
+        const float* src = c == 0 ? specL.data() : specR;
+        std::fill (buf.begin(), buf.end(), 0.0f);
+        std::copy (src, src + (half + 1) * 2, buf.begin());
+        fft->performRealOnlyInverseTransform (buf.data());
+        auto& a = acc[c];
+        for (int j = 0; j < Ns; ++j) a[(size_t) j] += buf[(size_t) j] * window[(size_t) j];
+    }
+}
+
+void NoiseBank::render (const Model& m, const Ctx& ctx, float* outL, float* outR, int num) noexcept
+{
+    if (! fft) return;
+    const int chans = (outR != nullptr && m.numChannels > 1) ? 2 : 1;
+
+    auto emit = [&] (double centreTime)
+    {
+        synthFrame (m, centreTime, ctx.pitchRatio);
+        for (int c = 0; c < chans; ++c)
+        {
+            auto& a = acc[c];
+            std::copy (a.begin(), a.begin() + Hs, ready[c].begin());
+            std::copy (a.begin() + Hs, a.end(), a.begin());
+            std::fill (a.end() - Hs, a.end(), 0.0f);
+        }
+        readyPos = 0;
+        readyLen = Hs;
+    };
+
+    if (! primed)
+    {
+        // Pre-fill the overlap-add with the frames that would have started before now.
+        for (int k = 3; k >= 1; --k)
+            emit (ctx.timeNow + (Ns / 2 - k * Hs) * ctx.secondsPerSample);
+        readyPos = readyLen = 0;
+        primed = true;
+    }
+
+    const float g0 = lastGain < 0.0f ? ctx.gain : lastGain;
+    const float dg = (ctx.gain - g0) / (float) std::max (1, num);
+    int done = 0;
+    while (done < num)
+    {
+        if (readyPos >= readyLen)
+            emit (ctx.timeNow + (done + Ns / 2) * ctx.secondsPerSample);
+        const int n = std::min (num - done, readyLen - readyPos);
+        for (int i = 0; i < n; ++i)
+        {
+            const float g = g0 + dg * (float) (done + i);
+            outL[done + i] += g * ready[0][(size_t) (readyPos + i)];
+            if (chans > 1) outR[done + i] += g * ready[1][(size_t) (readyPos + i)];
+        }
+        readyPos += n;
+        done += n;
+    }
+    lastGain = ctx.gain;
+}
+}
