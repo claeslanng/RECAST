@@ -27,7 +27,7 @@ Outputs:
 
 ## Installing into FL Studio
 
-1. Copy the plugin into the standard VST3 folder, `C:\Program Files\Common Files\VST3\`. Windows needs admin rights for that folder. Either drag `SPECTRA.vst3` there in Explorer and click *Continue* when Windows asks, or run `install.ps1` from an admin PowerShell:
+1. Copy the plugin into `C:\Program Files\Common Files\VST3\CLAES LANNG PLUGINS\`, next to your other Claes Lanng plugins. Windows needs admin rights for that folder. Either drag `SPECTRA.vst3` there in Explorer and click *Continue* when Windows asks, or run `install.ps1` from an admin PowerShell. The script also removes any older copy from the VST3 root folder:
    ```powershell
    powershell -ExecutionPolicy Bypass -File "$env:USERPROFILE\Documents\SPECTRA\install.ps1"
    ```
