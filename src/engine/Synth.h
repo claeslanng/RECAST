@@ -51,7 +51,12 @@ struct SinCosTable
     static const SinCosTable& instance();
 };
 
-/** Bank of complex-rotator oscillators for one channel, processed with SSE. */
+/** Bank of complex-rotator oscillators for one channel of one voice.
+
+    Oscillator memory has three regions of maxSlots each:
+      [0, S)            slot s of model A
+      [S, 2S)           slot b of model B (morph target)
+      [2S, 3S)          loop crossfade: partials of the loop-start side with no partner yet */
 class SineBank
 {
 public:
@@ -62,26 +67,55 @@ public:
 
     struct Ctx
     {
-        double posStart, posEnd;     // model frame positions at block start / end
-        double noteFreq;             // Hz of ratio 1.0
-        double outRate;
-        double samplesPerFrame;      // output samples per model frame (<= 0 when frozen)
-        int    partialLimit;
-        float  gain;
-        float  inharmB;              // stretch coefficient
-        float  blurCoef;             // one-pole coefficient per block (0 = off)
-        const float* formantGain;    // optional per-slot gain (size numSlots), may be null
+        // Model A at block start / end (frame positions)
+        double posStart = 0, posEnd = 0;
+        double samplesPerFrame = 0;  // output samples per model frame (<= 0 when frozen)
+
+        // Loop crossfade: blend towards the loop-start side (frames of model A)
+        float  xfade = 0;            // 0..1 at block end, 0 = off
+        double loopPosStart = 0, loopPosEnd = 0;
+        const int16_t* loopMatch = nullptr;   // A slot -> loop-side slot or -1
+        const int16_t* loopRev = nullptr;     // loop-side slot -> A slot or -1
+
+        // Morph target
+        const Model* modelB = nullptr;
+        const ChannelModel* chB = nullptr;
+        double posB = 0;             // frame position in B at block end
+        float  morph = 0;
+
+        // Pitch and tone
+        double noteFreq = 440;       // Hz of ratio 1.0
+        double outRate = 44100;
+        int    partialLimit = 512;
+        float  gain = 1;
+        float  inharmB = 0;          // stretch coefficient
+        float  blurCoef = 0;         // one-pole coefficient per block (0 = off)
+        bool   formantOn = false;
+        bool   formantKeep = false;  // sample the envelope at the sounding frequency
+        float  formantFactor = 1;    // 2^(semitones/12)
     };
 
     /** Adds num (<= maxBlock) samples into out. */
-    void render (const Model&, const ChannelModel&, const Ctx&, float* out, int num) noexcept;
+    void render (const Model& a, const ChannelModel& cm, const Ctx&, float* out, int num) noexcept;
 
-    int activeCount() const noexcept { return active; }
+    /** The playhead jumped from the loop end to the loop start: move each oscillator to the
+        slot whose partial it was carrying, so phases continue. */
+    void loopWrap (const int16_t* loopRev, int numSlots) noexcept;
+
+    int activeCount() const noexcept { return activeA; }
 
 private:
-    int capacity = 0, active = 0;
+    struct Region { int base; int active; };
+    float slotTarget (int idx, float tgt, double ratio, double f0, const ChannelModel& envModel, int envFrame,
+                      const Ctx&, double& wOut) noexcept;
+    void startPhase (int idx, const ChannelModel& cm, int F, int fa, double ps, double w, int slot, double spf) noexcept;
+    void finishRegion (int base, int K, int num, int& activeOut) noexcept;
+
+    int capacity = 0, S = 0;
+    int activeA = 0, activeB = 0, activeX = 0;
     juce::HeapBlock<float> mem;
     float *re = nullptr, *im = nullptr, *amp = nullptr, *cr = nullptr, *ci = nullptr, *damp = nullptr, *blurAmp = nullptr;
+    int16_t harmA[512], harmB[512];          // best slot per harmonic number (morph)
     void (*kernel) (float*, float*, const float*, const float*, const float*, const float*, int, int, float*) = nullptr;
 };
 
@@ -94,20 +128,28 @@ public:
 
     struct Ctx
     {
-        double timeNow;           // model seconds at the first output sample
-        double secondsPerSample;  // model seconds advanced per output sample (0 when frozen)
-        double pitchRatio;        // > 0: scale band frequencies (noise follows pitch)
-        float  gain;
+        double timeNow = 0;          // model seconds at the first output sample
+        double secondsPerSample = 0; // model seconds advanced per output sample (0 when frozen)
+        double freqScale = 1;        // band frequencies multiplied by this (pitch follow x formant)
+        float  gain = 1;
+        // loop crossfade on model A
+        float  xfade = 0;
+        double loopTimeOffset = 0;   // the loop-side time is timeNow - loopTimeOffset
+        // morph
+        const Model* modelB = nullptr;
+        float  morph = 0;
+        double timeScaleB = 1;       // B time = A time * timeScaleB
     };
 
     /** Adds num samples to outL / outR (outR may be null for mono models). */
     void render (const Model&, const Ctx&, float* outL, float* outR, int num) noexcept;
 
 private:
-    void synthFrame (const Model&, double centreTime, double pitchRatio) noexcept;
+    void synthFrame (const Model&, const Ctx&, double centreTime) noexcept;
+    void binMagnitudes (const Model&, double time, double freqScale, float weight, bool accumulate) noexcept;
 
     double rate = 44100.0;
-    int Ns = 1024, Hs = 256, order = 10;
+    int Ns = 1024, Hs = 512, order = 10;
     std::unique_ptr<juce::dsp::FFT> fft;
     std::vector<float> window, acc[2], ready[2], buf, mag[2], specL, specRv, coh;
     int readyPos = 0, readyLen = 0;
@@ -141,6 +183,7 @@ public:
 
 private:
     void renderChunk (float* L, float* R, int num, const VoiceSettings&) noexcept;
+    void buildLoopMatch (int c, int fEnd, int fStart, double tol) noexcept;
 
     const Model* A = nullptr;
     const Model* B = nullptr;
@@ -151,15 +194,20 @@ private:
     int note = 60;
     float velGain = 1.0f;
     uint64_t order = 0;
-    double t = 0.0;                // model time (seconds)
+    double t = 0.0;                // model time in A (seconds)
     double glideSemis = 0.0, targetSemis = 0.0;
     double transientPos = -1.0;    // sample index into the transient (at model rate), < 0 = off
     float killGain = 1.0f, killStep = 0.0f;
     double outRate = 44100.0;
     float tmp[2][SineBank::maxBlock];
+
+    // Loop crossfade matching (per channel), cached for the current loop points.
+    int16_t loopMatch[2][512], loopRev[2][512];
+    int matchedEnd = -1, matchedStart = -1;
 };
 
 /** Offline helper: renders one note at the original pitch (or transposed) for tests. */
 juce::AudioBuffer<float> renderNote (const Model&, double outRate, int numSamples,
-                                     double semitones = 0.0, VoiceSettings s = {}, uint32_t seed = 1);
+                                     double semitones = 0.0, VoiceSettings s = {}, uint32_t seed = 1,
+                                     const Model* morphTarget = nullptr);
 }

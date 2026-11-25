@@ -401,6 +401,51 @@ std::unique_ptr<Model> analyse (const float* const* channels, int numChannels, i
                 cm.ratio[i0] = (float) (fr / m->f0);
             }
 
+        // ---- 5b. Spectral envelope per frame for formant processing: a piecewise-linear line
+        //          (dB over log frequency) through the partials that are local maxima within half a
+        //          harmonic spacing, so it follows the formant envPeaks without dipping between harmonics.
+        {
+            const int E = ChannelModel::formantPoints;
+            const double lo = std::log2 ((double) ChannelModel::formantMinHz);
+            const double step = (std::log2 ((double) ChannelModel::formantMaxHz) - lo) / (E - 1);
+            cm.formant.assign ((size_t) F * E, -120.0f);
+            std::vector<std::pair<float, float>> pts, envPeaks;   // (freq Hz, dB)
+            for (int f = 0; f < F; ++f)
+            {
+                pts.clear(); envPeaks.clear();
+                for (int s = 0; s < S; ++s)
+                {
+                    const size_t idx = (size_t) f * S + s;
+                    if (cm.amp[idx] > 0.0f) pts.push_back ({ freq[idx], (float) (20.0 * std::log10 ((double) cm.amp[idx])) });
+                }
+                if (pts.empty()) continue;
+                std::sort (pts.begin(), pts.end());
+                for (size_t i = 0; i < pts.size(); ++i)
+                {
+                    const float reach = m->pitched ? 0.5f * (float) m->f0 : 0.1f * pts[i].first;
+                    bool isMax = true;
+                    for (size_t j = i; j-- > 0 && pts[i].first - pts[j].first < reach && isMax;) isMax = pts[j].second <= pts[i].second;
+                    for (size_t j = i + 1; j < pts.size() && pts[j].first - pts[i].first < reach && isMax; ++j) isMax = pts[j].second < pts[i].second;
+                    if (isMax) envPeaks.push_back (pts[i]);
+                }
+                float* row = cm.formant.data() + (size_t) f * E;
+                size_t k = 0;
+                for (int e = 0; e < E; ++e)
+                {
+                    const double g = std::pow (2.0, lo + e * step);
+                    while (k + 1 < envPeaks.size() && envPeaks[k + 1].first < g) ++k;
+                    if (g <= envPeaks.front().first)     row[e] = envPeaks.front().second;
+                    else if (k + 1 >= envPeaks.size())   row[e] = envPeaks.back().second;
+                    else
+                    {
+                        const double x0 = std::log2 ((double) envPeaks[k].first), x1 = std::log2 ((double) envPeaks[k + 1].first);
+                        const double t = std::clamp ((std::log2 (g) - x0) / std::max (1e-9, x1 - x0), 0.0, 1.0);
+                        row[e] = (float) (envPeaks[k].second + t * (envPeaks[k + 1].second - envPeaks[k].second));
+                    }
+                }
+            }
+        }
+
         cm.activeEnd.assign ((size_t) F, 0);
         for (int f = 0; f < F; ++f)
         {

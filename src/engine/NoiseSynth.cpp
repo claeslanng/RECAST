@@ -60,28 +60,30 @@ void NoiseBank::reset (uint32_t seed)
     lastGain = -1.0f;
 }
 
-void NoiseBank::synthFrame (const Model& m, double centreTime, double pitchRatio) noexcept
+void NoiseBank::binMagnitudes (const Model& m, double time, double freqScale, float weight, bool accumulate) noexcept
 {
-    const int chans = m.numChannels;
     const int B = m.numBands;
     const int half = Ns / 2;
-    if (B == 0) return;
+    const int chans = m.numChannels;
+    if (! accumulate)
+        for (int c = 0; c < 2; ++c) std::fill (mag[c].begin(), mag[c].end(), 0.0f);
+    if (B == 0 || weight <= 0.0f) return;
 
-    // Envelope at this time (linear interpolation between noise frames, fading to 0 outside).
-    const double nf = m.timeToNoiseFrame (centreTime);
+    // Envelope at this time (linear interpolation between noise frames, 0 outside the sound).
+    const double nf = m.timeToNoiseFrame (time);
     const int NF = m.ch[0].numNoiseFrames;
-    const double rateScale = std::sqrt (rate / m.sampleRate) * scale;
+    const float rateScale = (float) (std::sqrt (rate / m.sampleRate) * scale) * weight;
     float bandVal[2][256];
     const int Bc = std::min (B, 256);
+    const int f0 = (int) std::floor (nf);
+    const float fr = (float) (nf - f0);
     for (int c = 0; c < chans; ++c)
     {
         const auto& nz = m.ch[c].noise;
         for (int b = 0; b < Bc; ++b)
         {
             auto at = [&] (int f) -> float { return (f >= 0 && f < NF) ? nz[(size_t) f * B + b] : 0.0f; };
-            const int f0 = (int) std::floor (nf);
-            const float fr = (float) (nf - f0);
-            bandVal[c][b] = (at (f0) + fr * (at (f0 + 1) - at (f0))) * (float) rateScale;
+            bandVal[c][b] = (at (f0) + fr * (at (f0 + 1) - at (f0))) * rateScale;
         }
     }
 
@@ -90,20 +92,41 @@ void NoiseBank::synthFrame (const Model& m, double centreTime, double pitchRatio
     int band = 0;
     for (int k = 0; k <= half; ++k)
     {
-        const double fHz = k * rate / Ns / pitchRatio;
+        const double fHz = k * rate / Ns / freqScale;
         while (band + 1 < Bc && centres[(size_t) band + 1] <= fHz) ++band;
-        float v[2];
+        float v[2] = { 0.0f, 0.0f };
         if (fHz <= centres[0])
             for (int c = 0; c < chans; ++c) v[c] = bandVal[c][0];
         else if (band + 1 >= Bc)
             for (int c = 0; c < chans; ++c) v[c] = fHz > m.sampleRate * 0.5 ? 0.0f : bandVal[c][Bc - 1];
         else
         {
-            const float fr = (float) ((fHz - centres[(size_t) band]) / (centres[(size_t) band + 1] - centres[(size_t) band]));
-            for (int c = 0; c < chans; ++c) v[c] = bandVal[c][band] + fr * (bandVal[c][band + 1] - bandVal[c][band]);
+            const float t = (float) ((fHz - centres[(size_t) band]) / (centres[(size_t) band + 1] - centres[(size_t) band]));
+            for (int c = 0; c < chans; ++c) v[c] = bandVal[c][band] + t * (bandVal[c][band + 1] - bandVal[c][band]);
         }
-        for (int c = 0; c < chans; ++c) mag[c][(size_t) k] = v[c];
-        coh[(size_t) k] = chans > 1 ? m.bandCoherence[(size_t) std::min (band, Bc - 1)] : 1.0f;
+        if (chans == 1) v[1] = v[0];
+        mag[0][(size_t) k] += v[0];
+        mag[1][(size_t) k] += v[1];
+        if (! accumulate)
+            coh[(size_t) k] = chans > 1 ? m.bandCoherence[(size_t) std::min (band, Bc - 1)] : 1.0f;
+    }
+}
+
+void NoiseBank::synthFrame (const Model& m, const Ctx& ctx, double centreTime) noexcept
+{
+    const int chans = m.numChannels;
+    const int half = Ns / 2;
+
+    // Envelope: model A, blended with the loop-start side during a loop crossfade and with B when morphing.
+    const float x = ctx.xfade;
+    binMagnitudes (m, centreTime, ctx.freqScale, 1.0f - x, false);
+    if (x > 0.0f)
+        binMagnitudes (m, centreTime - ctx.loopTimeOffset, ctx.freqScale, x, true);
+    if (ctx.modelB != nullptr && ctx.morph > 0.0f)
+    {
+        for (int c = 0; c < 2; ++c)
+            for (auto& v : mag[c]) v *= 1.0f - ctx.morph;
+        binMagnitudes (*ctx.modelB, centreTime * ctx.timeScaleB, ctx.freqScale, ctx.morph, true);
     }
 
     // Random phases; the right channel is partly correlated with the left as measured.
@@ -152,7 +175,7 @@ void NoiseBank::render (const Model& m, const Ctx& ctx, float* outL, float* outR
     if (! fft) return;
     if (ctx.gain <= 0.0f && lastGain <= 0.0f)
     {
-        // Silent: skip synthesis but keep the stream primed state consistent.
+        // Silent: skip synthesis entirely and re-prime when the noise comes back.
         primed = false;
         readyPos = readyLen = 0;
         for (int c = 0; c < 2; ++c) std::fill (acc[c].begin(), acc[c].end(), 0.0f);
@@ -163,7 +186,7 @@ void NoiseBank::render (const Model& m, const Ctx& ctx, float* outL, float* outR
 
     auto emit = [&] (double centreTime)
     {
-        synthFrame (m, centreTime, ctx.pitchRatio);
+        synthFrame (m, ctx, centreTime);
         for (int c = 0; c < chans; ++c)
         {
             auto& a = acc[c];

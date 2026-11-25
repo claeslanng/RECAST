@@ -115,3 +115,26 @@ Biggest gains: Mallet 81.0 → 86.8, Perc hit 79.5 → 81+, Guitar 91.8 → 93.0
 **pluginval:** strictness 5: SUCCESS.
 
 **How to test:** load `PERC HIT.wav` or `MALLET C6.wav` and turn *Transient* between 0 % and 100 % while playing. At 0 % the attack is softer. Turn *Harm/Noise* fully left, then fully right, to hear each layer alone. Load `SHAKER C5.wav` and play up and down the keyboard: it should transpose like a sampled shaker.
+
+## 5. Stretch, Freeze, Loop, Morph, Formant
+
+**What it does:**
+- **Speed / Stretch (0.25–4x):** changes how fast the analysis frames play without changing pitch. Measured: the cello's audible length goes 2.26 s → 4.52 s at x0.5 with the same brightness.
+- **Position:** where in the sample each note starts.
+- **Freeze:** holds the current frame indefinitely. The partials keep oscillating, so you get a steady drone.
+- **Loop** (start, end, crossfade) is **crossfaded in the partial domain**. Before the loop end, each partial glides in frequency and level toward its matching partial at the loop start. At the wrap, the oscillators are re-assigned, so every partial keeps its phase. No click spikes were found, even with the crossfade at 0 %.
+- **Morph A↔B:** harmonic *n* of A blends with harmonic *n* of B (log-frequency and level interpolation). Partials without a partner crossfade, and the noise and transient layers blend too. B is transposed to the played note like A, and follows A's position as a fraction of its length.
+- **Formant shift (±12 st)** and **Formant preserve** use a spectral envelope stored per frame: a line through the strongest partial near each harmonic. Check: cello brightness (spectral centroid) at -6 / 0 / +6 st is 449 / 552 / 739 Hz. At +7 st, formant preserve brings the brightness back from 825 to 668 Hz (the original is 552).
+- **Blur** smooths partial levels over time (0–500 ms). **Inharmonicity** stretches (+) or squeezes (-) the upper partials like a piano or bell.
+
+The noise layer follows loop, morph and formant as well.
+
+**Renders:** `renders\m5\` has stretch x0.5 and x2, freeze, loop with and without crossfade, formant ±6, +7 st with and without formant preserve, blur, inharmonicity, and morph sweeps (cello→flute, pad→violin). Make new ones with:
+
+```powershell
+.\build\spectra_demo_artefacts\Release\spectra_demo.exe "$env:USERPROFILE\Desktop\Synth Testing Sounds\CELLO C6.wav" "$env:USERPROFILE\Desktop\Synth Testing Sounds\FLUTE C6.wav"
+```
+
+**pluginval:** strictness 5: SUCCESS. The score at the original pitch is still 83.8.
+
+**How to test:** listen to the renders first. In FL Studio these controls appear in the host's parameter list (the plugin's ▼ menu → *Browse parameters*). The proper knobs and the Slot B loader come in milestone 6.

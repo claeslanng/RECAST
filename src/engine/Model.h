@@ -2,6 +2,8 @@
 #include <vector>
 #include <cstdint>
 #include <string>
+#include <cmath>
+#include <algorithm>
 
 namespace spectra
 {
@@ -28,9 +30,29 @@ struct ChannelModel
     // Transient layer: the first few ms of the residual, played back as a sample.
     std::vector<float> transient;
 
+    // Spectral envelope of the partials per sine frame (dB on a log-frequency grid), used by
+    // formant shift / preserve. [f * formantPoints + e]
+    std::vector<float> formant;
+
+    static constexpr int formantPoints = 96;
+    static constexpr float formantMinHz = 40.0f, formantMaxHz = 20000.0f;
+
     float a (int f, int s) const     { return amp[(size_t) f * numSlots + s]; }
     float r (int f, int s) const     { return ratio[(size_t) f * numSlots + s]; }
     float ph (int f, int s) const    { return phase[(size_t) f * numSlots + s]; }
+
+    /** Envelope in dB at frequency hz for frame f (linear interpolation on the log grid). */
+    float envelopeDb (int f, double hz) const noexcept
+    {
+        if (formant.empty()) return 0.0f;
+        static const double lo = std::log2 ((double) formantMinHz), span = std::log2 ((double) formantMaxHz) - lo;
+        double e = (std::log2 (std::max (hz, 1.0)) - lo) / span * (formantPoints - 1);
+        e = e < 0.0 ? 0.0 : (e > formantPoints - 1 ? formantPoints - 1 : e);
+        const int i = std::min ((int) e, formantPoints - 2);
+        const float fr = (float) (e - i);
+        const float* row = formant.data() + (size_t) f * formantPoints;
+        return row[i] + fr * (row[i + 1] - row[i]);
+    }
 };
 
 struct Model
