@@ -21,9 +21,15 @@ SpectraEditor::SpectraEditor (SpectraProcessor& p)
     addAndMakeVisible (keyboard);
     keyboard.setAvailableRange (24, 108);
     keyboard.setOctaveForMiddleC (5);   // FL Studio naming
+    const std::pair<const char*, const char*> knobDefs[] = {
+        { param::attack, "Attack" }, { param::decay, "Decay" }, { param::sustain, "Sustain" }, { param::release, "Release" },
+        { param::velSens, "Velocity" }, { param::glide, "Glide" }, { param::bendRange, "Bend" }, { param::partials, "Partials" },
+        { param::quality, "Quality" }, { param::gain, "Output" } };
+    for (auto& [id, title] : knobDefs)
+        addAndMakeVisible (knobs.add (new ui::Knob (proc.state, id, title)));
     setResizable (true, true);
-    setResizeLimits (600, 360, 2400, 1400);
-    setSize (900, 420);
+    setResizeLimits (700, 420, 2400, 1400);
+    setSize (980, 520);
     startTimerHz (20);
 }
 
@@ -36,7 +42,7 @@ void SpectraEditor::openLoadDialog()
                           [this] (const FileChooser& fc)
                           {
                               if (fc.getResult().existsAsFile())
-                                  proc.loadSample (fc.getResult());
+                                  proc.loadSample (0, fc.getResult());
                           });
 }
 
@@ -50,23 +56,23 @@ void SpectraEditor::filesDropped (const StringArray& files, int, int)
 {
     dragOver = false;
     for (auto& f : files)
-        if (isAudioFile (f)) { proc.loadSample (File (f)); break; }
+        if (isAudioFile (f)) { proc.loadSample (0, File (f)); break; }
     repaint();
 }
 
 void SpectraEditor::timerCallback()
 {
     String name, note, err = proc.getLastError();
-    if (auto pt = proc.getPatch())
+    if (auto pt = proc.getPatch (0))
     {
         name = pt->name;
-        if (pt->pitch.pitched)
+        if (pt->model->pitched)
             note = MidiMessage::getMidiNoteName (roundToInt (pt->rootMidi()), true, true, 5)
-                 + "  (" + String (pt->pitch.f0, 1) + " Hz)";
+                 + "  (" + String (pt->model->f0, 1) + " Hz)  -  " + String (pt->model->maxSlots()) + " partials";
         else
-            note = "no clear pitch - using C4 (130.8 Hz)";
+            note = "no clear pitch - using C4 (130.8 Hz), noise layer leads";
     }
-    const bool loading = proc.isLoading();
+    const bool loading = proc.isLoading (0);
     if (name != shownName || note != shownNote || err != shownError || loading != shownLoading)
     {
         shownName = name; shownNote = note; shownError = err; shownLoading = loading;
@@ -85,7 +91,7 @@ void SpectraEditor::paint (Graphics& g)
     g.drawText ("SPECTRA", header.removeFromLeft (180), Justification::centredLeft);
     g.setColour (textDim);
     g.setFont (FontOptions (13.0f));
-    g.drawText ("ADDITIVE RESYNTHESIS  -  milestone 1 (sampler)", header, Justification::centredLeft);
+    g.drawText ("ADDITIVE RESYNTHESIS  -  milestone 3 (playable synth)", header, Justification::centredLeft);
 
     g.setColour (panel);
     g.fillRoundedRectangle (dropArea.toFloat(), 8.0f);
@@ -96,7 +102,7 @@ void SpectraEditor::paint (Graphics& g)
     g.setFont (FontOptions (20.0f, Font::bold));
     g.setColour (Colours::white);
     if (shownLoading)
-        g.drawText ("Loading...", text.removeFromTop (30), Justification::centredLeft);
+        g.drawText ("Analysing...", text.removeFromTop (30), Justification::centredLeft);
     else if (shownName.isEmpty())
         g.drawText ("Drop a WAV / AIFF / FLAC here, or click Load sample", text.removeFromTop (30), Justification::centredLeft);
     else
@@ -118,6 +124,10 @@ void SpectraEditor::resized()
     auto r = getLocalBounds().reduced (16);
     r.removeFromTop (48);
     keyboard.setBounds (r.removeFromBottom (90));
+    r.removeFromBottom (12);
+    auto knobRow = r.removeFromBottom (110);
+    const int kw = knobRow.getWidth() / jmax (1, knobs.size());
+    for (auto* k : knobs) k->setBounds (knobRow.removeFromLeft (kw).reduced (4));
     r.removeFromBottom (12);
     auto top = r;
     loadButton.setBounds (top.removeFromRight (140).removeFromTop (36));

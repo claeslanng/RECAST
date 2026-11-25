@@ -1,5 +1,6 @@
 #pragma once
 #include "PluginProcessor.h"
+#include "ui/Knob.h"
 
 namespace spectra
 {
@@ -26,6 +27,7 @@ private:
     SpectraProcessor& proc;
     juce::TextButton loadButton { "Load sample" };
     juce::MidiKeyboardComponent keyboard;
+    juce::OwnedArray<ui::Knob> knobs;
     std::unique_ptr<juce::FileChooser> chooser;
     juce::Rectangle<int> dropArea;
     bool dragOver = false;

@@ -4,6 +4,8 @@
 #include "Parameters.h"
 #include "Patch.h"
 #include "RtShared.h"
+#include "engine/Synth.h"
+#include <array>
 
 namespace spectra
 {
@@ -11,6 +13,10 @@ class SpectraProcessor : public juce::AudioProcessor,
                          private juce::Timer
 {
 public:
+    static constexpr int maxPolyphony = 16;
+    static constexpr int voicePool = maxPolyphony + 4;   // extra voices for fading out stolen notes
+    static constexpr int maxSlots = 512;
+
     SpectraProcessor();
     ~SpectraProcessor() override;
 
@@ -38,43 +44,45 @@ public:
     void getStateInformation (juce::MemoryBlock&) override;
     void setStateInformation (const void*, int) override;
 
-    // ---- sample loading (message thread)
-    void loadSample (const juce::File& file);
-    bool isLoading() const { return loadingJobs.load() > 0; }
+    // ---- sample slots (message thread). Slot 0 = A, 1 = B (morph target).
+    void loadSample (int slot, const juce::File& file);
+    void clearSlot (int slot);
+    bool isLoading (int slot) const { return loadingJobs[(size_t) slot].load() > 0; }
     juce::String getLastError() const;
-    std::shared_ptr<const Patch> getPatch() const { return patch.get(); }
+    std::shared_ptr<const Patch> getPatch (int slot) const { return patches[(size_t) slot].get(); }
+    uint64_t getPatchGeneration (int slot) const { return patches[(size_t) slot].generation(); }
+
+    // ---- for the UI: model time (seconds) of each sounding voice, < 0 when idle.
+    std::array<std::atomic<float>, voicePool> voiceTimes;
+    std::atomic<float> cpuLoad { 0.0f };   // fraction of the block duration spent rendering
 
     juce::AudioProcessorValueTreeState state;
     juce::MidiKeyboardState keyboardState;
 
 private:
     void timerCallback() override;
-    void startVoice (const Patch&, int note, float velocity);
-    void stopVoice (int note);
+    void noteOn (int note, float velocity, const Patch* a, const Patch* b, const VoiceSettings&);
+    void noteOff (int note);
+    VoiceSettings readSettings() const;
 
     param::Refs p;
-    RtShared<Patch> patch;
-    juce::ThreadPool loaderPool { juce::ThreadPoolOptions{}.withThreadName ("SPECTRA loader").withNumberOfThreads (1) };
-    std::atomic<int> loadingJobs { 0 };
+    std::array<RtShared<Patch>, 2> patches;
+    juce::ThreadPool loaderPool { juce::ThreadPoolOptions{}.withThreadName ("SPECTRA analysis").withNumberOfThreads (1) };
+    std::array<std::atomic<int>, 2> loadingJobs {};
     mutable std::mutex errorMutex;
     juce::String lastError;
     std::atomic<bool> audioRunning { false };
 
-    // ---- M1 sampler voices (replaced by the resynthesis engine in M3)
-    struct Voice
-    {
-        bool active = false;
-        int note = -1;
-        double pos = 0.0, rate = 1.0;
-        float gain = 0.0f;
-        juce::ADSR env;
-        uint64_t age = 0;
-    };
-    static constexpr int numVoices = 16;
-    Voice voices[numVoices];
-    uint64_t voiceCounter = 0;
-    const Patch* lastPatch = nullptr;
-    float pitchBendSemis = 0.0f;
+    // ---- voices (audio thread only)
+    std::array<Voice, voicePool> voices;
+    std::array<bool, 128> sustained {};
+    bool sustainPedal = false;
+    uint64_t noteCounter = 0;
+    uint32_t seedCounter = 1;
+    double lastNoteSemis = -1.0;
+    float pitchBendNorm = 0.0f;           // -1..1
+    const Patch* lastA = nullptr;
+    const Patch* lastB = nullptr;
     double hostRate = 44100.0;
     juce::SmoothedValue<float> outGain;
 

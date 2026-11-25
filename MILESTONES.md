@@ -65,3 +65,31 @@ Departures from the brief, each chosen because it scored better:
 `--layers` also writes sines-only and noise-only files, and `--mode proto` renders the prototype port for comparison.
 
 **How to test:** run the first command, then open `renders\` and compare each `[engine +0]` file with its original.
+
+## 3. Playable synth
+
+**What it does:** the plugin now plays the resynthesised sound and no longer plays the sample back.
+
+- Loading a sample runs the analysis on a background thread (about 0.2–0.5 s for a 4-second sound). The finished model is handed to the audio thread without locks.
+- **16-voice polyphony.** When you go past 16, the oldest note is stolen (released notes first) with a 5 ms fade, so there are no clicks.
+- Every voice is the additive engine from milestone 2, transposed by changing the oscillator frequencies (*ratio x note frequency*), so playback speed doesn't change with pitch. Partials above 0.45 x the sample rate are dropped, so high notes don't alias.
+- ADSR, velocity sensitivity, pitch bend (default ±2 semitones, adjustable), glide and sustain pedal (CC64) all work.
+- **Quality** caps the partials per voice: Eco 64, Normal 128, High 256, Ultra 512.
+- The oscillator kernel uses AVX2/FMA when the CPU has it (yours does) and SSE otherwise.
+
+**CPU** (16 voices held at once, stereo, 48 kHz, on this PC's i5-6600K): about 30 % of one core with every partial, 14 % at Eco, and about 12 % for the noise-heavy shaker. A single note costs about 2 %. Measure it yourself with:
+
+```powershell
+.\build\spectra_bench_artefacts\Release\spectra_bench.exe "$env:USERPROFILE\Desktop\Synth Testing Sounds\PAD C5.wav"
+```
+
+**Listening renders:** `renders\m3\` holds every test sound an octave down (`-12`), at the original pitch (`+0`) and an octave up (`+12`). `renders\m3\plugin test - cello.wav` is the real plugin playing a chord, an octave-down note with pitch bend, a fast 20-note run on the sustain pedal (voice stealing), and an octave-up note.
+
+**pluginval:** strictness 5: SUCCESS. `spectra_plugintest` (drives the real processor with MIDI) passes.
+
+**How to test:**
+1. Install the new build (see README). Close FL Studio first so the old copy can be replaced.
+2. Load SPECTRA in FL Studio, drop `CELLO C6.wav` on it, and wait for "Analysing..." to change to the note name.
+3. Play chords across the keyboard. Each note should sound like the cello at that pitch, at the same speed (unlike milestone 1's tape-style speed-up).
+4. Try the knobs: Attack/Release for the envelope, Glide (then play legato lines), Bend (move the pitch wheel), Partials (turn it down to hear the sound get simpler), Quality.
+5. Play more than 16 notes on the sustain pedal. Older notes should drop out smoothly, without clicks.

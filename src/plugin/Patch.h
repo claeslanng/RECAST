@@ -1,18 +1,19 @@
 #pragma once
-#include <juce_audio_basics/juce_audio_basics.h>
+#include <juce_core/juce_core.h>
+#include "engine/Model.h"
 #include "engine/Pitch.h"
+#include <memory>
 
 namespace spectra
 {
-/** Everything the audio thread needs about one loaded sample. Immutable once published. */
+/** One loaded sound (slot A or B): its analysis model plus where it came from.
+    Immutable once published to the audio thread. */
 struct Patch
 {
-    juce::String name;                 // file name without extension
-    juce::String path;                 // original location (may no longer exist)
-    juce::AudioBuffer<float> audio;    // original audio at its native rate (1 or 2 channels)
-    double sampleRate = 44100.0;
-    PitchResult pitch;
+    juce::String name;                    // file name without extension
+    juce::String path;                    // original location (may no longer exist)
+    std::shared_ptr<const Model> model;   // never null for a published patch
 
-    double rootMidi() const { return hzToMidi (pitch.f0); }
+    double rootMidi() const { return hzToMidi (model->f0); }
 };
 }

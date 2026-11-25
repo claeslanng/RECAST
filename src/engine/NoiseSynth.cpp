@@ -20,7 +20,7 @@ void NoiseBank::prepare (double outRate)
 {
     rate = outRate;
     Ns = detail::noiseFftFor (outRate);
-    Hs = Ns / 4;
+    Hs = Ns / 2;   // sine window at 50 % overlap: constant noise power, half the FFTs of 75 %
     order = 0;
     while ((1 << order) < Ns) ++order;
     fft = std::make_unique<juce::dsp::FFT> (order);
@@ -28,7 +28,7 @@ void NoiseBank::prepare (double outRate)
     double s2 = 0.0;
     for (int i = 0; i < Ns; ++i)
     {
-        window[(size_t) i] = (float) (0.5 - 0.5 * std::cos (twoPi * i / Ns));
+        window[(size_t) i] = (float) std::sin (0.5 * twoPi * i / Ns);
         s2 += (double) window[(size_t) i] * window[(size_t) i];
     }
     // Per-bin magnitude for "white noise of variance q" after windowed overlap-add (see Analysis step 7).
@@ -150,6 +150,15 @@ void NoiseBank::synthFrame (const Model& m, double centreTime, double pitchRatio
 void NoiseBank::render (const Model& m, const Ctx& ctx, float* outL, float* outR, int num) noexcept
 {
     if (! fft) return;
+    if (ctx.gain <= 0.0f && lastGain <= 0.0f)
+    {
+        // Silent: skip synthesis but keep the stream primed state consistent.
+        primed = false;
+        readyPos = readyLen = 0;
+        for (int c = 0; c < 2; ++c) std::fill (acc[c].begin(), acc[c].end(), 0.0f);
+        lastGain = 0.0f;
+        return;
+    }
     const int chans = (outR != nullptr && m.numChannels > 1) ? 2 : 1;
 
     auto emit = [&] (double centreTime)
@@ -169,7 +178,7 @@ void NoiseBank::render (const Model& m, const Ctx& ctx, float* outL, float* outR
     if (! primed)
     {
         // Pre-fill the overlap-add with the frames that would have started before now.
-        for (int k = 3; k >= 1; --k)
+        for (int k = Ns / Hs - 1; k >= 1; --k)
             emit (ctx.timeNow + (Ns / 2 - k * Hs) * ctx.secondsPerSample);
         readyPos = readyLen = 0;
         primed = true;

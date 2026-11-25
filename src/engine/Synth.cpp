@@ -1,6 +1,6 @@
 #include "Synth.h"
 #include "Pitch.h"
-#include <emmintrin.h>
+#include "SineKernel.h"
 #include <algorithm>
 #include <cmath>
 
@@ -11,14 +11,6 @@ namespace
 constexpr double twoPi = 6.283185307179586476925286766559;
 constexpr double pi    = 3.1415926535897932384626433832795;
 
-inline float hsum (__m128 v) noexcept
-{
-    __m128 shuf = _mm_shuffle_ps (v, v, _MM_SHUFFLE (2, 3, 0, 1));
-    __m128 sums = _mm_add_ps (v, shuf);
-    shuf = _mm_movehl_ps (shuf, sums);
-    sums = _mm_add_ss (sums, shuf);
-    return _mm_cvtss_f32 (sums);
-}
 }
 
 // =================================================================== SinCosTable
@@ -50,14 +42,14 @@ const SinCosTable& SinCosTable::instance()
 // =================================================================== SineBank
 void SineBank::prepare (int maxSlots)
 {
-    capacity = (maxSlots + 3) & ~3;
-    const int arrays = 8;
-    mem.allocate ((size_t) capacity * arrays + 4, true);
-    // 16-byte align
+    capacity = (maxSlots + 7) & ~7;
+    const int arrays = 7;
+    mem.allocate ((size_t) capacity * arrays + 8, true);
     float* base = mem.get();
-    while ((reinterpret_cast<uintptr_t> (base) & 15) != 0) ++base;
+    while ((reinterpret_cast<uintptr_t> (base) & 31) != 0) ++base;   // 32-byte align for AVX
     re = base; im = re + capacity; amp = im + capacity; cr = amp + capacity;
     ci = cr + capacity; damp = ci + capacity; blurAmp = damp + capacity;
+    kernel = bestSineKernel();
     reset();
 }
 
@@ -90,13 +82,13 @@ void SineBank::render (const Model&, const ChannelModel& cm, const Ctx& c, float
     const int limit = std::clamp (c.partialLimit, 0, S);
     const int need = std::min (limit, (int) std::max ({ cm.activeEnd[(size_t) fm], cm.activeEnd[(size_t) fe], cm.activeEnd[(size_t) fa] }));
     const int K = std::min (S, std::max (need, active));
-    const int K4 = (K + 3) & ~3;
+    const int K8 = (K + 7) & ~7;
     if (K == 0) return;
 
     const float* a0 = cm.amp.data() + (size_t) fe * cm.numSlots;
     const float* a1 = a0 + cm.numSlots;
     const float* rr = cm.ratio.data() + (size_t) fm * cm.numSlots;
-    const double nyq = 0.45 * c.outRate;
+    const double wNyq = twoPi * 0.45;
     const double wScale = twoPi * c.noteFreq / c.outRate;
     const auto& tab = SinCosTable::instance();
     const float invNum = 1.0f / (float) num;
@@ -114,7 +106,7 @@ void SineBank::render (const Model&, const ChannelModel& cm, const Ctx& c, float
             if (c.inharmB != 0.0f)
                 stretch = std::sqrt (std::max (0.25, 1.0 + (double) c.inharmB * ratio * ratio));
             w = wScale * ratio * stretch;
-            if (w * c.outRate / twoPi >= nyq) tgt = 0.0f;
+            if (w >= wNyq) tgt = 0.0f;
             tgt *= c.gain;
             if (c.formantGain != nullptr) tgt *= c.formantGain[s];
         }
@@ -142,33 +134,10 @@ void SineBank::render (const Model&, const ChannelModel& cm, const Ctx& c, float
         if (tgt > 0.0f) newActive = s + 1;
     }
 
-    alignas (16) __m128 acc[maxBlock];
-    for (int n = 0; n < num; ++n) acc[n] = _mm_setzero_ps();
-
-    for (int k = 0; k < K4; k += 4)
-    {
-        __m128 r = _mm_load_ps (re + k), i = _mm_load_ps (im + k);
-        const __m128 vc = _mm_load_ps (cr + k), vs = _mm_load_ps (ci + k);
-        __m128 a = _mm_load_ps (amp + k);
-        const __m128 da = _mm_load_ps (damp + k);
-        for (int n = 0; n < num; ++n)
-        {
-            a = _mm_add_ps (a, da);
-            acc[n] = _mm_add_ps (acc[n], _mm_mul_ps (a, r));
-            const __m128 nr = _mm_sub_ps (_mm_mul_ps (r, vc), _mm_mul_ps (i, vs));
-            i = _mm_add_ps (_mm_mul_ps (r, vs), _mm_mul_ps (i, vc));
-            r = nr;
-        }
-        // Renormalise the rotators (one Newton step towards |z| = 1).
-        const __m128 mag2 = _mm_add_ps (_mm_mul_ps (r, r), _mm_mul_ps (i, i));
-        const __m128 g = _mm_sub_ps (_mm_set1_ps (1.5f), _mm_mul_ps (_mm_set1_ps (0.5f), mag2));
-        _mm_store_ps (re + k, _mm_mul_ps (r, g));
-        _mm_store_ps (im + k, _mm_mul_ps (i, g));
-    }
-    for (int n = 0; n < num; ++n) out[n] += hsum (acc[n]);
+    kernel (re, im, cr, ci, amp, damp, K8, num, out);
 
     // Land exactly on the targets (avoids drift) and clear ramps.
-    for (int s = 0; s < K4; ++s)
+    for (int s = 0; s < K8; ++s)
     {
         amp[s] = s < K ? std::max (0.0f, amp[s] + damp[s] * (float) num) : 0.0f;
         if (amp[s] < 1e-9f) amp[s] = 0.0f;

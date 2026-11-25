@@ -82,6 +82,7 @@ private:
     int capacity = 0, active = 0;
     juce::HeapBlock<float> mem;
     float *re = nullptr, *im = nullptr, *amp = nullptr, *cr = nullptr, *ci = nullptr, *damp = nullptr, *blurAmp = nullptr;
+    void (*kernel) (float*, float*, const float*, const float*, const float*, const float*, int, int, float*) = nullptr;
 };
 
 /** Streaming shaped-noise generator (random-phase FFT overlap-add), stereo-aware. */
@@ -126,6 +127,7 @@ public:
                 double glideFromSemis, uint64_t order, uint32_t seed);
     void release() noexcept;
     void kill() noexcept;          // fast 5 ms fade, used for voice stealing
+    void stop() noexcept { active = false; }   // immediate (e.g. when the model is replaced)
     bool isActive() const noexcept { return active; }
     bool isReleased() const noexcept { return released; }
     bool isKilled() const noexcept { return killed; }

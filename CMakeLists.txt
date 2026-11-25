@@ -24,6 +24,9 @@ FetchContent_MakeAvailable(JUCE)
 file(GLOB SPECTRA_ENGINE_SOURCES CONFIGURE_DEPENDS src/engine/*.cpp src/engine/*.h)
 file(GLOB_RECURSE SPECTRA_PLUGIN_SOURCES CONFIGURE_DEPENDS src/plugin/*.cpp src/plugin/*.h)
 
+# The AVX2 oscillator kernel is only called after a runtime CPU check.
+set_source_files_properties(src/engine/SineKernelAVX2.cpp PROPERTIES COMPILE_OPTIONS "/arch:AVX2")
+
 set(SPECTRA_DEFS
     JUCE_WEB_BROWSER=0
     JUCE_USE_CURL=0
@@ -75,3 +78,13 @@ foreach(main ${SPECTRA_TOOL_MAINS})
         PRIVATE juce::juce_audio_formats juce::juce_dsp
         PUBLIC juce::juce_recommended_config_flags juce::juce_recommended_warning_flags)
 endforeach()
+
+# ---------------------------------------------------------------- integration test
+# Drives the real plugin processor (no host needed): tests/plugin_test.cpp
+juce_add_console_app(spectra_plugintest PRODUCT_NAME "spectra_plugintest")
+target_sources(spectra_plugintest PRIVATE tests/plugin_test.cpp ${SPECTRA_ENGINE_SOURCES} ${SPECTRA_PLUGIN_SOURCES})
+target_include_directories(spectra_plugintest PRIVATE src)
+target_compile_definitions(spectra_plugintest PRIVATE ${SPECTRA_DEFS} JucePlugin_Name="SPECTRA")
+target_link_libraries(spectra_plugintest
+    PRIVATE juce::juce_audio_utils juce::juce_audio_formats juce::juce_dsp
+    PUBLIC juce::juce_recommended_config_flags juce::juce_recommended_warning_flags)
