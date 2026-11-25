@@ -256,7 +256,7 @@ std::unique_ptr<Model> analyse (const float* const* channels, int numChannels, i
         m->bandCentreHz[(size_t) b] = (float) (0.5 * (edges[(size_t) b] + edges[(size_t) b + 1] - 1) * sr / m->noiseN);
 
     const double dt = (double) m->hop / sr;
-    std::vector<std::vector<float>> residuals ((size_t) m->numChannels);
+    std::vector<std::vector<float>> residuals ((size_t) m->numChannels), oscSines ((size_t) m->numChannels);
 
     auto analyseChannel = [&] (int c) -> bool
     {
@@ -418,6 +418,8 @@ std::unique_ptr<Model> analyse (const float* const* channels, int numChannels, i
         auto& r = residuals[(size_t) c];
         r.resize ((size_t) n);
         for (int i = 0; i < n; ++i) r[(size_t) i] = x[i] - sines[(size_t) i];
+        if (opt.noiseEnergyFill)
+            oscSines[(size_t) c] = opt.residualFromOscillators ? std::move (sines) : detail::renderSinesOriginal (*m, cm, n);
         return true;
     };
 
@@ -459,22 +461,39 @@ std::unique_ptr<Model> analyse (const float* const* channels, int numChannels, i
             if (cancelled (cancel)) return nullptr;
             for (int c = 0; c < m->numChannels; ++c)
             {
-                const auto& r = residuals[(size_t) c];
-                std::fill (buf.begin(), buf.end(), 0.0f);
-                const int start = f * H - Nn / 2;
-                for (int j = 0; j < Nn; ++j)
+                // Band powers of a signal at this frame (normalised per bin and by the window).
+                auto bandPowers = [&] (const float* sig, double* outP)
                 {
-                    const int i = start + j;
-                    if (i >= 0 && i < n) buf[(size_t) j] = r[(size_t) i] * w[(size_t) j];
+                    std::fill (buf.begin(), buf.end(), 0.0f);
+                    const int start = f * H - Nn / 2;
+                    for (int j = 0; j < Nn; ++j)
+                    {
+                        const int i = start + j;
+                        if (i >= 0 && i < n) buf[(size_t) j] = sig[i] * w[(size_t) j];
+                    }
+                    fft.performRealOnlyForwardTransform (buf.data(), true);
+                    for (int b = 0; b < B; ++b)
+                    {
+                        double p = 0.0;
+                        for (int k = edges[(size_t) b]; k < edges[(size_t) b + 1]; ++k)
+                            p += (double) buf[(size_t) 2 * k] * buf[(size_t) 2 * k] + (double) buf[(size_t) 2 * k + 1] * buf[(size_t) 2 * k + 1];
+                        outP[b] = p / (edges[(size_t) b + 1] - edges[(size_t) b]) / s2;
+                    }
+                };
+                double pRes[512], pX[512], pS[512];
+                if (opt.noiseEnergyFill)
+                {
+                    bandPowers (channels[c], pX);
+                    bandPowers (oscSines[(size_t) c].data(), pS);
                 }
-                fft.performRealOnlyForwardTransform (buf.data(), true);
+                bandPowers (residuals[(size_t) c].data(), pRes);   // last, so buf holds the residual spectrum
                 std::copy (buf.begin(), buf.begin() + (half + 1) * 2, spec[(size_t) c].begin());
                 for (int b = 0; b < B; ++b)
                 {
-                    double p = 0.0;
-                    for (int k = edges[(size_t) b]; k < edges[(size_t) b + 1]; ++k)
-                        p += (double) buf[(size_t) 2 * k] * buf[(size_t) 2 * k] + (double) buf[(size_t) 2 * k + 1] * buf[(size_t) 2 * k + 1];
-                    raw[(size_t) c][(size_t) f * B + b] = (float) (p / (edges[(size_t) b + 1] - edges[(size_t) b]) / s2);
+                    double p = pRes[b];
+                    // Energy the oscillators fail to deliver (power domain) is added to the noise.
+                    if (opt.noiseEnergyFill) p = std::max (p, pX[b] - pS[b]);
+                    raw[(size_t) c][(size_t) f * B + b] = (float) p;
                 }
             }
             if (m->numChannels > 1)

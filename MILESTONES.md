@@ -93,3 +93,25 @@ Departures from the brief, each chosen because it scored better:
 3. Play chords across the keyboard. Each note should sound like the cello at that pitch, at the same speed (unlike milestone 1's tape-style speed-up).
 4. Try the knobs: Attack/Release for the envelope, Glide (then play legato lines), Bend (move the pitch wheel), Partials (turn it down to hear the sound get simpler), Quality.
 5. Play more than 16 notes on the sustain pedal. Older notes should drop out smoothly, without clicks.
+
+## 4. Noise and transient layers
+
+**Noise layer:** the residual (original minus sines) is stored as a spectral envelope: 128 ERB bands per 5.8 ms frame, plus how strongly left and right are correlated in each band. On playback it becomes white noise shaped by that envelope (random-phase FFT overlap-add, sine window at 50 % overlap). Calibration check (`spectra_render --selftest --maxpeaks 0`): white noise in, noise out at **-0.04 dB**. Uncorrelated stereo noise stays uncorrelated, and mono noise stays mono (L/R correlation 1.00), so wide and centred sounds keep their image.
+
+**Transient layer:** the first 30 ms of the residual after the onset is stored as a short sample. On playback it is mixed in and crossfaded into the noise model over 8 ms. It fixes the "slightly soft attacks" heard in the original test:
+
+| | Transient off | 15 ms | 25 ms | **30 ms (used)** | 40 ms |
+|---|---|---|---|---|---|
+| Average score | 82.6 | 83.3 | 83.7 | **83.8** | 84.0 |
+
+Biggest gains: Mallet 81.0 → 86.8, Perc hit 79.5 → 81+, Guitar 91.8 → 93.0.
+
+**Unpitched sounds** (shaker, noise): the pitch defaults to C4 in FL naming (130.8 Hz, C3 in standard naming), and the noise layer always follows the played note, so the whole sound transposes.
+
+**Controls:** *Harm/Noise* (left = sines only, centre = both, right = noise only), *Transient* (0–100 %), and *Noise Follows Pitch* (on/off in the host's parameter list; the switch arrives in the UI in milestone 6).
+
+**Renders:** `renders\m4\` holds -12 / +0 / +12 for every sound, plus `[sines]` and `[noise]` files so you can hear each layer on its own.
+
+**pluginval:** strictness 5: SUCCESS.
+
+**How to test:** load `PERC HIT.wav` or `MALLET C6.wav` and turn *Transient* between 0 % and 100 % while playing. At 0 % the attack is softer. Turn *Harm/Noise* fully left, then fully right, to hear each layer alone. Load `SHAKER C5.wav` and play up and down the keyboard: it should transpose like a sampled shaker.

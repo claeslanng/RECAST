@@ -39,6 +39,8 @@ int main (int argc, char** argv)
     Array<double> semis { 0.0 };
     bool doScore = false, layers = false, noWav = false;
     AnalysisOptions analysisOpts;
+    VoiceSettings voiceOpts;
+    bool selfTest = false;
     bool diag = false;
     Array<File> inputs;
 
@@ -52,6 +54,17 @@ int main (int argc, char** argv)
             semis.clear();
             for (auto& s : StringArray::fromTokens (String::fromUTF8 (argv[++i]), ",", "")) semis.add (s.getDoubleValue());
         }
+        else if (a == "--transient" && i + 1 < argc) voiceOpts.transient = String (argv[++i]).getFloatValue();
+        else if (a == "--transms" && i + 1 < argc) analysisOpts.transientMs = String (argv[++i]).getDoubleValue();
+        else if (a == "--balance" && i + 1 < argc)
+        {
+            const float b = String (argv[++i]).getFloatValue();
+            voiceOpts.harmGain = jmin (1.0f, 1.0f - b);
+            voiceOpts.noiseGain = jmin (1.0f, 1.0f + b);
+        }
+        else if (a == "--selftest") selfTest = true;
+        else if (a == "--fill") analysisOpts.noiseEnergyFill = true;
+        else if (a == "--maxpeaks" && i + 1 < argc) analysisOpts.maxPeaks = String (argv[++i]).getIntValue();
         else if (a == "--resid" && i + 1 < argc) analysisOpts.residualFromOscillators = String::fromUTF8 (argv[++i]) != "ola";
         else if (a == "--tolrel" && i + 1 < argc) analysisOpts.trackTolRel = String (argv[++i]).getDoubleValue();
         else if (a == "--tolhz" && i + 1 < argc) analysisOpts.trackTolHz = String (argv[++i]).getDoubleValue();
@@ -69,6 +82,38 @@ int main (int argc, char** argv)
             else if (f.existsAsFile()) inputs.add (f);
             else { std::cerr << "Not found: " << a << "\n"; return 1; }
         }
+    }
+    if (selfTest)
+    {
+        // Noise-layer calibration: white and low-passed noise in, compare loudness and spectrum out.
+        const double sr = 44100.0;
+        const int n = (int) (3.0 * sr);
+        Random rng (42);
+        for (int kind = 0; kind < 3; ++kind)
+        {
+            AudioBuffer<float> y (2, n);
+            float lp[2] = { 0, 0 };
+            for (int i = 0; i < n; ++i)
+                for (int c = 0; c < 2; ++c)
+                {
+                    float v = (rng.nextFloat() * 2.0f - 1.0f) * 0.3f;
+                    if (kind == 1) { lp[c] += 0.05f * (v - lp[c]); v = lp[c] * 4.0f; }         // dark noise
+                    if (kind == 2 && c == 1) v = y.getSample (0, i);                            // mono-in-stereo (coherent)
+                    y.setSample (c, i, v);
+                }
+            auto m = analyse (y.getArrayOfReadPointers(), 2, n, sr, analysisOpts);
+            VoiceSettings vs; vs.transient = 0.0f;
+            auto r = renderNote (*m, sr, n, 0.0, vs);
+            const int a0 = (int) (0.5 * sr), len = n - (int) sr;
+            const double inRms = y.getRMSLevel (0, a0, len), outRms = r.getRMSLevel (0, a0, len);
+            double corr = 0, e0 = 0, e1 = 0;
+            for (int i = a0; i < a0 + len; ++i) { corr += r.getSample (0, i) * r.getSample (1, i); e0 += r.getSample (0, i) * r.getSample (0, i); e1 += r.getSample (1, i) * r.getSample (1, i); }
+            const char* names[] = { "white noise      ", "dark noise       ", "mono noise in L+R" };
+            std::cout << names[kind] << ": level out/in " << String (Decibels::gainToDecibels (outRms / inRms), 2) << " dB, "
+                      << m->maxSlots() << " slots, L/R correlation of output " << String (corr / std::sqrt (e0 * e1 + 1e-20), 2)
+                      << ", score " << String (score::Target (y, sr).score (r).score, 1) << std::endl;
+        }
+        return 0;
     }
     if (inputs.isEmpty())
     {
@@ -151,7 +196,7 @@ int main (int argc, char** argv)
                 }
             }
             else
-                out = renderNote (*model, sr, n, st);
+                out = renderNote (*model, sr, n, st, voiceOpts);
 
             if (y.getNumChannels() == 1 && out.getNumChannels() == 2)
                 out.setSize (1, n, true);

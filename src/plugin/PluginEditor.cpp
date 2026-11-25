@@ -24,7 +24,8 @@ SpectraEditor::SpectraEditor (SpectraProcessor& p)
     const std::pair<const char*, const char*> knobDefs[] = {
         { param::attack, "Attack" }, { param::decay, "Decay" }, { param::sustain, "Sustain" }, { param::release, "Release" },
         { param::velSens, "Velocity" }, { param::glide, "Glide" }, { param::bendRange, "Bend" }, { param::partials, "Partials" },
-        { param::quality, "Quality" }, { param::gain, "Output" } };
+        { param::quality, "Quality" }, { param::balance, "Harm/Noise" }, { param::transient, "Transient" },
+        { param::gain, "Output" } };
     for (auto& [id, title] : knobDefs)
         addAndMakeVisible (knobs.add (new ui::Knob (proc.state, id, title)));
     setResizable (true, true);

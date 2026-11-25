@@ -268,7 +268,9 @@ void Voice::renderChunk (float* L, float* R, int num, const VoiceSettings& s) no
         transientPos = p >= len - 1 ? -1.0 : p;
     }
 
-    NoiseBank::Ctx nctx { tStart, sps, s.noiseFollowsPitch ? pitchRatio : 1.0, s.noiseGain * noiseMul };
+    // Unpitched sounds (shakers, noise): the noise layer is the main sound, so it always transposes.
+    const bool noiseFollows = s.noiseFollowsPitch || ! m.pitched;
+    NoiseBank::Ctx nctx { tStart, sps, noiseFollows ? pitchRatio : 1.0, s.noiseGain * noiseMul };
     noise.render (m, nctx, tmp[0], chans > 1 ? tmp[1] : nullptr, num);
 
     // ---- envelope, velocity, voice-steal fade
