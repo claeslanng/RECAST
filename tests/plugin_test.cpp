@@ -93,16 +93,34 @@ int main (int argc, char** argv)
     check (rendered.getRMSLevel (0, (int) (6.8 * rate), (int) (0.15 * rate)) < 1e-4f, "silent after all notes released");
     std::cout << "  CPU load (smoothed) " << String (proc->cpuLoad.load() * 100.0f, 1) << " %\n";
 
-    // State round trip into a fresh instance.
+    // State round trip into a fresh instance: the analysis is stored in the state, so the
+    // sample must be back immediately, without re-reading the original file.
     MemoryBlock st;
     proc->getStateInformation (st);
+    std::cout << "  project state size " << String (st.getSize() / 1024.0, 0) << " KB" << std::endl;
     auto proc2 = std::make_unique<spectra::SpectraProcessor>();
     proc2->setPlayConfigDetails (0, 2, rate, block);
     proc2->prepareToPlay (rate, block);
     proc2->setStateInformation (st.getData(), (int) st.getSize());
-    const auto t1 = Time::getMillisecondCounter();
-    while ((proc2->isLoading (0) || proc2->getPatch (0) == nullptr) && Time::getMillisecondCounter() - t1 < 30000) Thread::sleep (20);
-    check (proc2->getPatch (0) != nullptr && proc2->getPatch (0)->name == patch->name, "state restores the sample");
+    check (! proc2->isLoading (0) && proc2->getPatch (0) != nullptr && proc2->getPatch (0)->name == patch->name,
+           "state restores the sample instantly from the stored analysis");
+    if (auto p2 = proc2->getPatch (0))
+        check (p2->model->maxSlots() == patch->model->maxSlots() && std::abs (p2->model->f0 - patch->model->f0) < 1e-6,
+               "restored model matches (slots, pitch)");
+
+    // Presets: factory preset changes parameters, user preset file round-trips.
+    proc2->applyFactoryPreset (2);   // Frozen Drone
+    check (proc2->state.getRawParameterValue (spectra::param::freeze)->load() > 0.5f && proc2->getPresetName() == "Frozen Drone",
+           "factory preset applies");
+    const File presetFile = File::getSpecialLocation (File::tempDirectory).getChildFile ("spectra_test.spectra");
+    check (proc2->savePreset (presetFile), "preset saves");
+    auto proc3 = std::make_unique<spectra::SpectraProcessor>();
+    proc3->setPlayConfigDetails (0, 2, rate, block);
+    proc3->prepareToPlay (rate, block);
+    check (proc3->loadPreset (presetFile) && proc3->getPatch (0) != nullptr
+           && proc3->state.getRawParameterValue (spectra::param::freeze)->load() > 0.5f, "preset loads sample and settings");
+    presetFile.deleteFile();
+    proc3.reset();
 
     if (out != File())
     {

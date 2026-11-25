@@ -52,6 +52,14 @@ public:
     std::shared_ptr<const Patch> getPatch (int slot) const { return patches[(size_t) slot].get(); }
     uint64_t getPatchGeneration (int slot) const { return patches[(size_t) slot].generation(); }
 
+    // ---- presets (message thread)
+    static juce::StringArray getFactoryPresetNames();
+    void applyFactoryPreset (int index);
+    bool savePreset (const juce::File&);
+    bool loadPreset (const juce::File&);
+    static juce::File getPresetFolder();
+    juce::String getPresetName() const;
+
     // ---- for the UI: model time (seconds) of each sounding voice, < 0 when idle.
     std::array<std::atomic<float>, voicePool> voiceTimes;
     std::atomic<float> cpuLoad { 0.0f };   // fraction of the block duration spent rendering
@@ -73,6 +81,10 @@ private:
     mutable std::mutex errorMutex;
     juce::String lastError;
     std::atomic<bool> audioRunning { false };
+    juce::String presetName { "Init" };
+    void publishPatch (int slot, const juce::String& name, const juce::String& path, std::unique_ptr<Model>,
+                       std::shared_ptr<const juce::MemoryBlock> stored = nullptr);
+    void setParam (const char* id, float value);
 
     // ---- voices (audio thread only)
     std::array<Voice, voicePool> voices;

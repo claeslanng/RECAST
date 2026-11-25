@@ -10,6 +10,7 @@
 #include <juce_audio_formats/juce_audio_formats.h>
 #include "engine/Analysis.h"
 #include "engine/Synth.h"
+#include "engine/Serialization.h"
 #include "shared/Score.h"
 #include "shared/Proto.h"
 #include <iostream>
@@ -41,7 +42,7 @@ int main (int argc, char** argv)
     AnalysisOptions analysisOpts;
     VoiceSettings voiceOpts;
     bool selfTest = false;
-    bool diag = false;
+    bool diag = false, roundTrip = false;
     Array<File> inputs;
 
     for (int i = 1; i < argc; ++i)
@@ -70,6 +71,7 @@ int main (int argc, char** argv)
         else if (a == "--tolhz" && i + 1 < argc) analysisOpts.trackTolHz = String (argv[++i]).getDoubleValue();
         else if (a == "--ampw" && i + 1 < argc) analysisOpts.trackAmpWeight = String (argv[++i]).getDoubleValue();
         else if (a == "--diag") diag = true;
+        else if (a == "--roundtrip") roundTrip = true;
         else if (a == "--hopdiv" && i + 1 < argc) analysisOpts.hopDivisor = String (argv[++i]).getIntValue();
         else if (a == "--bands" && i + 1 < argc) analysisOpts.noiseBands = String (argv[++i]).getIntValue();
         else if (a == "--score") doScore = true;
@@ -146,6 +148,14 @@ int main (int argc, char** argv)
         const auto t0 = Time::getMillisecondCounterHiRes();
         auto model = analyse (y.getArrayOfReadPointers(), y.getNumChannels(), n, sr, analysisOpts);
         const double analMs = Time::getMillisecondCounterHiRes() - t0;
+        if (roundTrip)
+        {
+            // Save/restore through the compact project format, then render from the restored model.
+            const auto blob = serialiseModel (*model);
+            auto restored = deserialiseModel (blob.getData(), blob.getSize());
+            std::cout << name << ": stored analysis " << String (blob.getSize() / 1024.0, 0) << " KB" << (restored ? "" : "  (RESTORE FAILED)") << std::endl;
+            if (restored) model = std::move (restored);
+        }
 
         if (diag)
         {

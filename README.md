@@ -35,6 +35,16 @@ Outputs:
 3. In FL Studio: **Options → Manage plugins → Find installed plugins** (or *Find more plugins*). SPECTRA shows up under *Installed → Generators → VST3*. Tick the star next to it to add it to your plugin database.
 4. Add it to the Channel Rack like any other instrument.
 
+## Using it
+
+1. Drop a WAV, AIFF or FLAC on **A** (or on the partial map), or click **A** to browse. It takes about half a second to analyse.
+2. Play. The note your sample was recorded at plays it back as recorded. Other notes transpose the partials, so the timing stays the same.
+3. Optional: load a second sound on **B** and turn **Morph**.
+4. Your project remembers the samples, analysis included, so you can move or delete the original files.
+5. **Presets** (button next to A): factory settings, or *Save preset...* for a self-contained preset file in `Documents\SPECTRA\Presets`.
+
+Hover any knob for a short explanation. Double-click a knob to reset it.
+
 ## Note names
 
 FL Studio calls middle C (MIDI 60, 261.6 Hz) **C5**, and SPECTRA's UI uses the same names. Your test files' names don't match their measured pitch: `FLUTE C6.wav` measures 1047 Hz, for example. SPECTRA always uses the measured pitch. You can override it with the *Root Note* control.

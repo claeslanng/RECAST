@@ -30,6 +30,9 @@ private:
     ui::PartialMap map;
     ui::BalanceView balance;
     juce::TextButton freezeBtn { "FREEZE" }, loopBtn { "LOOP" };
+    juce::TextButton presetBtn;
+    std::unique_ptr<juce::FileChooser> presetChooser;
+    void showPresetMenu();
     juce::ToggleButton formantKeepBtn { "Formant preserve" }, noisePitchBtn { "Noise follows pitch" };
     std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> freezeAtt, loopAtt, keepAtt, noiseAtt;
     juce::OwnedArray<ui::Knob> reshape, playback, tone, amp, global;

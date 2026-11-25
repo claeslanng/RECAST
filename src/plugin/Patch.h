@@ -13,6 +13,7 @@ struct Patch
     juce::String name;                    // file name without extension
     juce::String path;                    // original location (may no longer exist)
     std::shared_ptr<const Model> model;   // never null for a published patch
+    std::shared_ptr<const juce::MemoryBlock> stored;   // compressed model for the project state
 
     double rootMidi() const { return hzToMidi (model->f0); }
 };

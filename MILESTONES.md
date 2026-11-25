@@ -158,3 +158,38 @@ Engine fixes made while testing the UI: morph used 7x the CPU it should (a slow 
 **pluginval:** strictness 5, including editor tests: SUCCESS.
 
 **How to test:** install the build (README), open SPECTRA in FL Studio, and drop `PAD C5.wav` on **A** and `VOILIN C6.wav` on **B**. Hold a chord: you should see one playhead per note moving across the map and the balance bars moving. Turn **Morph**, click **LOOP** and **FREEZE**, and drag on the map. Resize the window from the corner.
+
+## 7. Polish
+
+**Projects reopen without the original samples.** The analysis of both slots is stored inside the project in a compact, gzip-compressed form: 16-bit dB amplitudes, 16-bit log frequency ratios (0.4 cent steps), 8-bit phase residuals and 8-bit noise bands, all delta-coded per partial. That's about 55 KB to 1 MB per 4-second sample, roughly the size of the WAV or smaller. Restoring is instant, and the sound is identical: the score is 83.8 before and after a save/restore (`spectra_render --roundtrip`). If the stored data is missing (projects saved with milestones 1–6), SPECTRA re-analyses the original file from its saved path.
+
+**Presets** (header button, shows the current preset name):
+- *Factory presets* change settings on whatever samples are loaded: Init, Faithful, Frozen Drone, Slow Motion x4, Glass, Dark Body, Breath, Morph Pad, Pluck, Lo-Fi Partials.
+- *Save preset...* writes a self-contained `.spectra` file (settings plus both samples' analysis) to `Documents\SPECTRA\Presets\`. Saved presets appear in the menu. *Open presets folder* opens that folder in Explorer.
+
+**CPU** (16 voices held, stereo, 48 kHz, 256-sample blocks, this PC's i5-6600K; 100 % = one of its 4 cores):
+
+| Case | Eco (64) | Normal (128) | High (256) | Ultra (512) |
+|---|---|---|---|---|
+| Cello | 13.6 % | 18.0 % | 26.5 % | 29.5 % |
+| Pad (detuned, noisy) | 15.9 % | 23.1 % | 36.5 % | 40.5 % |
+| Shaker (mostly noise) | 9.9 % | 11.0 % | 12.9 % | 13.6 % |
+| Cello + loop crossfading | | | | 50.6 % |
+| Cello + formant +3 | | | | 51.7 % |
+| Cello morphing into flute | | | | 66.5 % |
+
+A single voice is about 2 %. Profiling found and fixed three hot spots: SSE → AVX2 oscillator kernel (2x), noise overlap 75 % → 50 % with a sine window, and slow rounding and transcendental maths in the morph and formant paths (morph went from 148 % to 66 %).
+
+**pluginval: strictness 10, all 25 test groups: SUCCESS** (final build). `spectra_plugintest` also passes: MIDI, voice stealing, release-to-silence, instant state restore, factory and user presets.
+
+**Known limits / ideas for v2:**
+- Paint and erase partials on the map (from the brief).
+- Loading a new sample stops the notes that are playing (no fade).
+- Morph uses B's analysis at the same relative position as A, and B doesn't get its own loop crossfade.
+- Very long samples (up to 60 s) take a few seconds to analyse and make large projects.
+
+**How to test:**
+1. Install the final build (README).
+2. In FL Studio, load SPECTRA, drop in `CELLO C6.wav`, pick *Factory presets → Frozen Drone*, and play.
+3. Save the FL project, **rename or move the cello WAV**, then reopen the project. SPECTRA should still play the cello.
+4. Click the preset button → *Save preset...*. Open a fresh SPECTRA instance and load your preset from the menu.

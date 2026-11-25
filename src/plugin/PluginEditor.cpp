@@ -16,6 +16,10 @@ EditorContent::EditorContent (SpectraProcessor& p)
                                                        &formantKeepBtn, &noisePitchBtn, &keyboard })
         addAndMakeVisible (c);
 
+    addAndMakeVisible (presetBtn);
+    presetBtn.setTooltip ("Presets: factory settings, your saved presets (they include both samples), save, open folder.");
+    presetBtn.onClick = [this] { showPresetMenu(); };
+
     for (auto* b : { &freezeBtn, &loopBtn })
     {
         b->setClickingTogglesState (true);
@@ -92,6 +96,8 @@ void EditorContent::resized()
     slotB.setBounds (top.removeFromRight (164));
     top.removeFromRight (10);
     slotA.setBounds (top.removeFromRight (184));
+    top.removeFromRight (10);
+    presetBtn.setBounds (top.removeFromRight (132).reduced (0, 6));
 
     // Main row
     auto mainRow = Rectangle<int> (m, 86, designW - 2 * m, 370);
@@ -161,7 +167,7 @@ void EditorContent::paint (Graphics& g)
         g.setFont (title);
         g.setColour (colours::teal);
         g.drawText ("SPECTRA", h.removeFromLeft (222), Justification::centredLeft, false);
-        LookAndFeel::drawSectionTitle (g, "ADDITIVE RESYNTHESIS + MORPH", h.withWidth (300), Justification::centredLeft, 12.5f);
+        LookAndFeel::drawSectionTitle (g, "ADDITIVE RESYNTHESIS", h.withWidth (180), Justification::centredLeft, 10.5f);
         g.setColour (colours::panelEdge.withAlpha (0.6f));
         g.drawHorizontalLine (header.getBottom(), 16.0f, (float) designW - 16.0f);
 
@@ -217,8 +223,47 @@ void EditorContent::paint (Graphics& g)
     as.draw (g, f.toFloat());
 }
 
+void EditorContent::showPresetMenu()
+{
+    PopupMenu factory;
+    const auto names = SpectraProcessor::getFactoryPresetNames();
+    for (int i = 0; i < names.size(); ++i) factory.addItem (100 + i, names[i]);
+
+    PopupMenu m;
+    m.addSectionHeader ("Factory (keeps your samples)");
+    m.addSubMenu ("Factory presets", factory);
+    const auto files = SpectraProcessor::getPresetFolder().findChildFiles (File::findFiles, false, "*.spectra");
+    Array<File> sorted (files);
+    sorted.sort();
+    m.addSectionHeader ("Your presets");
+    if (sorted.isEmpty()) m.addItem (-1, "(none saved yet)", false);
+    for (int i = 0; i < sorted.size() && i < 500; ++i) m.addItem (1000 + i, sorted[i].getFileNameWithoutExtension());
+    m.addSeparator();
+    m.addItem (1, "Save preset...");
+    m.addItem (2, "Open presets folder");
+    m.showMenuAsync (PopupMenu::Options().withTargetComponent (&presetBtn), [this, sorted] (int r)
+    {
+        if (r >= 100 && r < 1000) proc.applyFactoryPreset (r - 100);
+        else if (r >= 1000 && r - 1000 < sorted.size()) proc.loadPreset (sorted[r - 1000]);
+        else if (r == 2) SpectraProcessor::getPresetFolder().startAsProcess();
+        else if (r == 1)
+        {
+            presetChooser = std::make_unique<FileChooser> ("Save preset", SpectraProcessor::getPresetFolder().getChildFile (proc.getPresetName() + ".spectra"), "*.spectra");
+            presetChooser->launchAsync (FileBrowserComponent::saveMode | FileBrowserComponent::warnAboutOverwriting,
+                                        [this] (const FileChooser& fc)
+                                        {
+                                            auto f = fc.getResult();
+                                            if (f == File()) return;
+                                            proc.savePreset (f.withFileExtension (".spectra"));
+                                        });
+        }
+    });
+}
+
 void EditorContent::refresh()
 {
+    const String presetText = proc.getPresetName() + String::fromUTF8 ("  \xe2\x96\xbe");
+    if (presetBtn.getButtonText() != presetText) presetBtn.setButtonText (presetText);
     slotA.refresh();
     slotB.refresh();
     map.refresh();
@@ -278,7 +323,7 @@ SpectraEditor::SpectraEditor (SpectraProcessor& p)
         w = EditorContent::designW;
         if (auto* d = Desktop::getInstance().getDisplays().getPrimaryDisplay())
         {
-            const auto area = d->userArea;
+            const auto area = d->userBounds;
             w = jmin (w, (int) (area.getWidth() * 0.9), (int) (area.getHeight() * 0.82 * aspect));
         }
     }
