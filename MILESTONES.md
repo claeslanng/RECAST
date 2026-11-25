@@ -193,3 +193,18 @@ A single voice is about 2 %. Profiling found and fixed three hot spots: SSE → 
 2. In FL Studio, load SPECTRA, drop in `CELLO C6.wav`, pick *Factory presets → Frozen Drone*, and play.
 3. Save the FL project, **rename or move the cello WAV**, then reopen the project. SPECTRA should still play the cello.
 4. Click the preset button → *Save preset...*. Open a fresh SPECTRA instance and load your preset from the menu.
+
+## v1.0.0 update (after your first listen)
+
+- **Sample B is tuned automatically.** B's partials are stored relative to its own detected pitch, so it always plays at the note you press, in tune with A. The detected note now shows on both sample buttons (for example *A · CELLO C6 · C5*, *B · FLUTE C6 · C7*).
+  - **B Root** (Reshape panel): set B's real note if detection picked the wrong octave. Auto = detected.
+  - **B Tune**: ±24 semitones in cent steps, to detune or layer B an octave up or down.
+  - Check: with only B sounding, B Tune +12 roughly doubles its brightness (441 → 1017 Hz) and B Root one octave up halves it (441 → 189 Hz). The noise layer only moves too if *Noise follows pitch* is on, which is why the factors aren't exactly 2x and 0.5x.
+- **Preset arrows** either side of the preset name step through the factory presets, then your saved ones, and wrap around.
+- **24 factory presets** (14 new): Bell Tower, Shimmer, Underwater, Glitch Loop, Time Smear, Hollow, Whisper, Glide Lead, Soft Keys, Stretched Strings, Sub Body, Detuned Ghost, Freeze Scan, Morph Swell.
+- **Vendor "Claes Lanng Plugins", version 1.0.0.** Shown under the logo, in the About page and in the plugin's VST3 info. FL Studio lists it under that vendor. The internal plugin ID didn't change, so projects that already use SPECTRA still open.
+- **About page:** click the SPECTRA logo. It shows the version, vendor, build date, what SPECTRA does and quick tips. Click anywhere or press Esc to close.
+- **Hover help everywhere:** every knob, button, switch, sample slot, the partial map, the balance bars, the preset arrows and the info box explain what they do, most with a practical tip.
+- `install.ps1` now installs to `C:\Program Files\Common Files\VST3\CLAES LANNG PLUGINS\SPECTRA.vst3` (next to your other plugins there) and removes the older copy from the VST3 root.
+
+**Checks:** score 83.8 (unchanged), `spectra_plugintest` all passed (including preset arrows), pluginval strictness 10: SUCCESS. Screenshots: `renders\ui_100.png`, `renders\ui_150.png`, `renders\ui_about.png`.

@@ -112,6 +112,13 @@ int main (int argc, char** argv)
     proc2->applyFactoryPreset (2);   // Frozen Drone
     check (proc2->state.getRawParameterValue (spectra::param::freeze)->load() > 0.5f && proc2->getPresetName() == "Frozen Drone",
            "factory preset applies");
+    proc2->applyFactoryPreset (0);
+    proc2->stepPreset (+1);
+    check (proc2->getPresetName() == "Faithful", "next-preset arrow goes Init -> Faithful");
+    proc2->stepPreset (-1);
+    check (proc2->getPresetName() == "Init", "previous-preset arrow goes back to Init");
+    check (spectra::SpectraProcessor::getFactoryPresetNames().size() == 24, "24 factory presets");
+    proc2->applyFactoryPreset (2);   // Frozen Drone again for the file test
     const File presetFile = File::getSpecialLocation (File::tempDirectory).getChildFile ("spectra_test.spectra");
     check (proc2->savePreset (presetFile), "preset saves");
     auto proc3 = std::make_unique<spectra::SpectraProcessor>();

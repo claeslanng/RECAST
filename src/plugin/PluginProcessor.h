@@ -59,6 +59,8 @@ public:
     bool loadPreset (const juce::File&);
     static juce::File getPresetFolder();
     juce::String getPresetName() const;
+    static juce::Array<juce::File> getUserPresets();
+    void stepPreset (int delta);   // previous / next across factory and user presets
 
     // ---- for the UI: model time (seconds) of each sounding voice, < 0 when idle.
     std::array<std::atomic<float>, voicePool> voiceTimes;
@@ -82,6 +84,7 @@ private:
     juce::String lastError;
     std::atomic<bool> audioRunning { false };
     juce::String presetName { "Init" };
+    int presetIndex = 0;   // into factory + user list, -1 = unknown
     void publishPatch (int slot, const juce::String& name, const juce::String& path, std::unique_ptr<Model>,
                        std::shared_ptr<const juce::MemoryBlock> stored = nullptr);
     void setParam (const char* id, float value);

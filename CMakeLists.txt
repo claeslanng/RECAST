@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.22)
 
-project(SPECTRA VERSION 0.1.0 LANGUAGES C CXX)
+project(SPECTRA VERSION 1.0.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -28,6 +28,8 @@ file(GLOB_RECURSE SPECTRA_PLUGIN_SOURCES CONFIGURE_DEPENDS src/plugin/*.cpp src/
 set_source_files_properties(src/engine/SineKernelAVX2.cpp PROPERTIES COMPILE_OPTIONS "/arch:AVX2")
 
 set(SPECTRA_DEFS
+    SPECTRA_VERSION="${PROJECT_VERSION}"
+    SPECTRA_VENDOR="Claes Lanng Plugins"
     JUCE_WEB_BROWSER=0
     JUCE_USE_CURL=0
     JUCE_VST3_CAN_REPLACE_VST2=0
@@ -37,8 +39,10 @@ set(SPECTRA_DEFS
 
 # ---------------------------------------------------------------- plugin
 juce_add_plugin(SPECTRA
-    COMPANY_NAME                "SPECTRA"
-    BUNDLE_ID                   "com.spectra.spectra"
+    COMPANY_NAME                "Claes Lanng Plugins"
+    COMPANY_COPYRIGHT           "Claes Lanng Plugins"
+    BUNDLE_ID                   "com.claeslanng.spectra"
+    # Kept from the first builds so existing FL Studio projects still find the plugin.
     PLUGIN_MANUFACTURER_CODE    Spct
     PLUGIN_CODE                 Spc1
     FORMATS                     VST3 Standalone

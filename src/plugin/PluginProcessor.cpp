@@ -145,6 +145,8 @@ VoiceSettings SpectraProcessor::readSettings() const
     s.blurMs = p.blur->load();
     s.noiseFollowsPitch = p.noisePitch->load() > 0.5f;
     s.morph = p.morph->load();
+    s.rootOverrideB = (int) p.rootB->load();
+    s.tuneB = p.tuneB->load();
     s.attack = p.attack->load() * 0.001f;
     s.decay = p.decay->load() * 0.001f;
     s.sustain = p.sustain->load();
@@ -411,6 +413,7 @@ bool SpectraProcessor::loadPreset (const File& file)
     uiWidth.store (keepWidth);
     std::lock_guard<std::mutex> lock (errorMutex);
     presetName = file.getFileNameWithoutExtension();
+    presetIndex = getFactoryPresetNames().size() + getUserPresets().indexOf (file);
     return true;
 }
 
@@ -423,7 +426,9 @@ void SpectraProcessor::setParam (const char* id, float value)
 StringArray SpectraProcessor::getFactoryPresetNames()
 {
     return { "Init", "Faithful", "Frozen Drone", "Slow Motion x4", "Glass", "Dark Body", "Breath",
-             "Morph Pad", "Pluck", "Lo-Fi Partials" };
+             "Morph Pad", "Pluck", "Lo-Fi Partials",
+             "Bell Tower", "Shimmer", "Underwater", "Glitch Loop", "Time Smear", "Hollow", "Whisper",
+             "Glide Lead", "Soft Keys", "Stretched Strings", "Sub Body", "Detuned Ghost", "Freeze Scan", "Morph Swell" };
 }
 
 void SpectraProcessor::applyFactoryPreset (int index)
@@ -449,10 +454,63 @@ void SpectraProcessor::applyFactoryPreset (int index)
         case 8:  setParam (decay, 350.0f); setParam (sustain, 0.0f); setParam (release, 250.0f); setParam (transient, 1.0f);
                  setParam (velSens, 0.9f); break;
         case 9:  setParam (partials, 12.0f); setParam (balance, -1.0f); setParam (blur, 30.0f); setParam (quality, 0.0f); break;
+        case 10: setParam (inharm, 0.6f); setParam (decay, 3000.0f); setParam (sustain, 0.0f); setParam (release, 3000.0f);
+                 setParam (formant, 3.0f); setParam (balance, -0.3f); setParam (velSens, 0.8f); break;
+        case 11: setParam (formant, 12.0f); setParam (formantKeep, 1.0f); setParam (blur, 80.0f); setParam (attack, 300.0f);
+                 setParam (release, 2500.0f); setParam (partials, 160.0f); break;
+        case 12: setParam (formant, -12.0f); setParam (blur, 300.0f); setParam (partials, 24.0f); setParam (attack, 200.0f);
+                 setParam (release, 1500.0f); setParam (balance, -0.5f); break;
+        case 13: setParam (loop, 1.0f); setParam (loopStart, 0.45f); setParam (loopEnd, 0.5f); setParam (loopFade, 0.0f);
+                 setParam (speed, 1.5f); setParam (release, 120.0f); break;
+        case 14: setParam (speed, 0.25f); setParam (blur, 400.0f); setParam (attack, 500.0f); setParam (release, 3000.0f); break;
+        case 15: setParam (partials, 6.0f); setParam (balance, -1.0f); setParam (inharm, 0.1f); setParam (release, 800.0f); break;
+        case 16: setParam (balance, 1.0f); setParam (noisePitch, 1.0f); setParam (formant, 3.0f); setParam (attack, 120.0f);
+                 setParam (release, 900.0f); break;
+        case 17: setParam (glide, 120.0f); setParam (attack, 5.0f); setParam (release, 200.0f); setParam (velSens, 0.4f);
+                 setParam (partials, 96.0f); setParam (bendRange, 12.0f); break;
+        case 18: setParam (decay, 900.0f); setParam (sustain, 0.3f); setParam (release, 500.0f); setParam (velSens, 0.9f);
+                 setParam (transient, 0.6f); break;
+        case 19: setParam (speed, 0.5f); setParam (attack, 350.0f); setParam (release, 1200.0f); setParam (formantKeep, 1.0f);
+                 setParam (loop, 1.0f); setParam (loopStart, 0.3f); setParam (loopEnd, 0.9f); setParam (loopFade, 0.5f); break;
+        case 20: setParam (formant, -9.0f); setParam (formantKeep, 1.0f); setParam (partials, 64.0f); setParam (balance, -0.4f); break;
+        case 21: setParam (inharm, -0.35f); setParam (blur, 150.0f); setParam (balance, 0.3f); setParam (attack, 400.0f);
+                 setParam (release, 2500.0f); break;
+        case 22: setParam (freeze, 1.0f); setParam (posStart, 0.15f); setParam (attack, 600.0f); setParam (release, 3000.0f);
+                 setParam (blur, 200.0f); break;
+        case 23: setParam (morph, 0.75f); setParam (attack, 1500.0f); setParam (release, 3000.0f); setParam (loop, 1.0f);
+                 setParam (loopStart, 0.25f); setParam (loopEnd, 0.8f); setParam (loopFade, 0.5f); break;
         default: break;
     }
     std::lock_guard<std::mutex> lock (errorMutex);
     presetName = getFactoryPresetNames()[index];
+    presetIndex = index;
+}
+
+Array<File> SpectraProcessor::getUserPresets()
+{
+    auto files = getPresetFolder().findChildFiles (File::findFiles, false, "*.spectra");
+    files.sort();
+    return files;
+}
+
+void SpectraProcessor::stepPreset (int delta)
+{
+    const auto factory = getFactoryPresetNames();
+    const auto user = getUserPresets();
+    const int total = factory.size() + user.size();
+    int idx = presetIndex;
+    if (idx < 0 || idx >= total)
+    {
+        // Find the current preset by name (user presets first: they are what was loaded last).
+        const String name = getPresetName();
+        idx = -1;
+        for (int i = 0; i < user.size() && idx < 0; ++i) if (user[i].getFileNameWithoutExtension() == name) idx = factory.size() + i;
+        if (idx < 0) idx = factory.indexOf (name);
+        if (idx < 0) idx = delta > 0 ? -1 : 0;
+    }
+    idx = ((idx + delta) % total + total) % total;
+    if (idx < factory.size()) applyFactoryPreset (idx);
+    else loadPreset (user[idx - factory.size()]);
 }
 
 AudioProcessorEditor* SpectraProcessor::createEditor() { return new SpectraEditor (*this); }

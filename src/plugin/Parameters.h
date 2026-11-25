@@ -22,6 +22,8 @@ inline constexpr auto blur       = "blur";
 inline constexpr auto noisePitch = "noisePitch";
 // Morph
 inline constexpr auto morph      = "morph";
+inline constexpr auto rootB      = "rootB";
+inline constexpr auto tuneB      = "tuneB";
 // Amp
 inline constexpr auto attack     = "attack";
 inline constexpr auto decay      = "decay";
@@ -47,7 +49,7 @@ struct Refs
     explicit Refs (juce::AudioProcessorValueTreeState&);
     std::atomic<float> *posStart, *speed, *freeze, *loop, *loopStart, *loopEnd, *loopFade,
                        *balance, *partials, *inharm, *formant, *formantKeep, *blur, *noisePitch,
-                       *morph, *attack, *decay, *sustain, *release, *velSens, *transient,
+                       *morph, *rootB, *tuneB, *attack, *decay, *sustain, *release, *velSens, *transient,
                        *root, *glide, *bendRange, *quality, *gain;
 };
 }

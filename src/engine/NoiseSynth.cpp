@@ -126,7 +126,7 @@ void NoiseBank::synthFrame (const Model& m, const Ctx& ctx, double centreTime) n
     {
         for (int c = 0; c < 2; ++c)
             for (auto& v : mag[c]) v *= 1.0f - ctx.morph;
-        binMagnitudes (*ctx.modelB, centreTime * ctx.timeScaleB, ctx.freqScale, ctx.morph, true);
+        binMagnitudes (*ctx.modelB, centreTime * ctx.timeScaleB, ctx.freqScale * ctx.freqScaleB, ctx.morph, true);
     }
 
     // Random phases; the right channel is partly correlated with the left as measured.

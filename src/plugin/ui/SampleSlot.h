@@ -32,7 +32,7 @@ private:
     SpectraProcessor& proc;
     const int slot;
     std::unique_ptr<juce::FileChooser> chooser;
-    juce::String shownName;
+    juce::String shownName, shownNote;
     bool shownLoading = false, dragOver = false;
 };
 }

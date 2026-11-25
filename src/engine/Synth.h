@@ -29,6 +29,8 @@ struct VoiceSettings
     float blurMs = 0.0f;
     bool  noiseFollowsPitch = false;
     float morph = 0.0f;           // 0 = A, 1 = B
+    int   rootOverrideB = 0;      // 0 = use B's detected pitch
+    float tuneB = 0.0f;           // semitones added to B
 
     // Amp
     float attack = 0.001f, decay = 0.5f, sustain = 1.0f, release = 0.15f;   // seconds / level
@@ -82,6 +84,7 @@ public:
         const ChannelModel* chB = nullptr;
         double posB = 0;             // frame position in B at block end
         float  morph = 0;
+        double ratioScaleB = 1;      // B's root override + tuning
 
         // Pitch and tone
         double noteFreq = 440;       // Hz of ratio 1.0
@@ -141,6 +144,7 @@ public:
         const Model* modelB = nullptr;
         float  morph = 0;
         double timeScaleB = 1;       // B time = A time * timeScaleB
+        double freqScaleB = 1;       // band frequency scale for B
     };
 
     /** Adds num samples to outL / outR (outR may be null for mono models). */

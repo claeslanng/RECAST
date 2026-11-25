@@ -14,6 +14,8 @@ int main (int argc, char** argv)
     StringArray args;
     for (int i = 1; i < argc; ++i) args.add (String::fromUTF8 (argv[i]));
     float scale = 1.0f;
+    const bool showAbout = args.contains ("--about");
+    args.removeString ("--about");
     if (args[args.size() - 1].containsOnly ("0123456789.")) { scale = args[args.size() - 1].getFloatValue(); args.remove (args.size() - 1); }
     const File out = cwd.getChildFile (args[args.size() - 1]);
     args.remove (args.size() - 1);
@@ -50,6 +52,7 @@ int main (int argc, char** argv)
 
     std::unique_ptr<AudioProcessorEditor> ed (proc.createEditor());
     ed->setSize (roundToInt (spectra::EditorContent::designW * 0.92f), roundToInt (spectra::EditorContent::designH * 0.92f));
+    if (showAbout) if (auto* se = dynamic_cast<spectra::SpectraEditor*> (ed.get())) se->showAbout();
     for (int i = 0; i < 12; ++i)   // let the timers run (refresh, smoothing)
     {
         MessageManager::getInstance()->runDispatchLoopUntil (40);

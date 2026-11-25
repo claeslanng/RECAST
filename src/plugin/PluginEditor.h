@@ -5,6 +5,7 @@
 #include "ui/PartialMap.h"
 #include "ui/BalanceView.h"
 #include "ui/SampleSlot.h"
+#include "ui/AboutPage.h"
 
 namespace spectra
 {
@@ -20,6 +21,7 @@ public:
     void paint (juce::Graphics&) override;
     void resized() override;
     void refresh();
+    void showAbout() { about.show(); }
 
 private:
     struct Group { juce::String title; juce::Rectangle<int> area; };
@@ -30,13 +32,15 @@ private:
     ui::PartialMap map;
     ui::BalanceView balance;
     juce::TextButton freezeBtn { "FREEZE" }, loopBtn { "LOOP" };
-    juce::TextButton presetBtn;
+    juce::TextButton presetBtn, prevPresetBtn, nextPresetBtn;
     std::unique_ptr<juce::FileChooser> presetChooser;
     void showPresetMenu();
     juce::ToggleButton formantKeepBtn { "Formant preserve" }, noisePitchBtn { "Noise follows pitch" };
     std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> freezeAtt, loopAtt, keepAtt, noiseAtt;
     juce::OwnedArray<ui::Knob> reshape, playback, tone, amp, global;
     juce::MidiKeyboardComponent keyboard;
+    ui::Hotspot logoHotspot, infoHotspot;
+    ui::AboutPage about;
 
     juce::Rectangle<int> header, mapPanel, balPanel, reshapePanel, infoBox, footer;
     std::vector<Group> groups;
@@ -51,6 +55,7 @@ public:
     ~SpectraEditor() override;
     void paint (juce::Graphics&) override;
     void resized() override;
+    void showAbout() { content.showAbout(); }   // also used by the screenshot tool
 
 private:
     void timerCallback() override;

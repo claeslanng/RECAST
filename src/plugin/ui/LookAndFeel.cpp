@@ -89,8 +89,21 @@ Font LookAndFeel::getPopupMenuFont()
     return FontOptions (15.0f);
 }
 
-void LookAndFeel::drawButtonText (Graphics& g, TextButton& b, bool, bool)
+void LookAndFeel::drawButtonText (Graphics& g, TextButton& b, bool over, bool)
 {
+    const int arrow = (int) b.getProperties().getWithDefault ("arrow", 0);
+    if (arrow != 0)
+    {
+        // Previous / next triangle.
+        const auto c = b.getLocalBounds().toFloat().getCentre();
+        const float sz = jmin (b.getWidth(), b.getHeight()) * 0.22f;
+        Path p;
+        if (arrow < 0) p.addTriangle (c.x + sz * 0.6f, c.y - sz, c.x + sz * 0.6f, c.y + sz, c.x - sz * 0.8f, c.y);
+        else           p.addTriangle (c.x - sz * 0.6f, c.y - sz, c.x - sz * 0.6f, c.y + sz, c.x + sz * 0.8f, c.y);
+        g.setColour (over ? colours::teal : colours::text);
+        g.fillPath (p);
+        return;
+    }
     Font f = getTextButtonFont (b, b.getHeight());
     if (b.getProperties()["caps"]) f.setExtraKerningFactor (0.12f);
     g.setFont (f);

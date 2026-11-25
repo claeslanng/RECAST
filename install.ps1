@@ -5,7 +5,9 @@
 
 $ErrorActionPreference = "Stop"
 $src  = Join-Path $PSScriptRoot "build\SPECTRA_artefacts\Release\VST3\SPECTRA.vst3"
-$dest = "C:\Program Files\Common Files\VST3\SPECTRA.vst3"
+$vst3 = "C:\Program Files\Common Files\VST3"
+$dest = Join-Path $vst3 "CLAES LANNG PLUGINS\SPECTRA.vst3"
+$old  = Join-Path $vst3 "SPECTRA.vst3"   # location used by earlier builds
 
 if (-not (Test-Path $src)) { throw "Build output not found at $src. Build first (see README.md)." }
 
@@ -13,6 +15,8 @@ $isAdmin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIden
     [Security.Principal.WindowsBuiltInRole]::Administrator)
 if (-not $isAdmin) { throw "Please run this from an administrator PowerShell (see the comment at the top of this file)." }
 
+if (Test-Path $old)  { Remove-Item $old -Recurse -Force; Write-Host "Removed the older copy at $old" }
+New-Item -ItemType Directory -Force (Split-Path $dest) | Out-Null
 if (Test-Path $dest) { Remove-Item $dest -Recurse -Force }
 Copy-Item $src $dest -Recurse
 Write-Host "Installed SPECTRA.vst3 to $dest"

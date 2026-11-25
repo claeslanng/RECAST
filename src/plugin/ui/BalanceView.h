@@ -6,7 +6,7 @@ namespace spectra::ui
 /** Bars per harmonic (or per frequency band for unpitched sounds): teal = sine energy,
     pink = noise energy around that frequency, at the playhead of the newest voice
     (or averaged over the whole sound when nothing plays). */
-class BalanceView : public juce::Component
+class BalanceView : public juce::Component, public juce::SettableTooltipClient
 {
 public:
     explicit BalanceView (SpectraProcessor&);

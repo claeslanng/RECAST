@@ -1,4 +1,5 @@
 #include "PluginEditor.h"
+#include "ui/Tooltips.h"
 
 namespace spectra
 {
@@ -17,48 +18,57 @@ EditorContent::EditorContent (SpectraProcessor& p)
         addAndMakeVisible (c);
 
     addAndMakeVisible (presetBtn);
-    presetBtn.setTooltip ("Presets: factory settings, your saved presets (they include both samples), save, open folder.");
+    presetBtn.setTooltip ("Presets: click for the list.\nFactory presets change the settings and keep your samples. Your own presets (Save preset...) include both samples and all settings.");
     presetBtn.onClick = [this] { showPresetMenu(); };
+    for (auto* b : { &prevPresetBtn, &nextPresetBtn }) addAndMakeVisible (b);
+    prevPresetBtn.getProperties().set ("arrow", -1);
+    nextPresetBtn.getProperties().set ("arrow", 1);
+    prevPresetBtn.onClick = [this] { proc.stepPreset (-1); };
+    prevPresetBtn.setTooltip ("Previous preset");
+    nextPresetBtn.setTooltip ("Next preset (factory presets first, then your own)");
+    nextPresetBtn.onClick = [this] { proc.stepPreset (+1); };
 
     for (auto* b : { &freezeBtn, &loopBtn })
     {
         b->setClickingTogglesState (true);
         b->getProperties().set ("caps", true);
     }
-    freezeBtn.setTooltip ("Freeze: hold the sound at the start position (marker on the map).");
-    loopBtn.setTooltip ("Loop between Loop Start and Loop End, crossfaded partial by partial. Right-click the map to set the points.");
-    formantKeepBtn.setTooltip ("Keep the formants (the body of the sound) in place when you play higher or lower notes.");
-    noisePitchBtn.setTooltip ("Transpose the noise layer with the played note (always on for unpitched sounds).");
+    freezeBtn.setTooltip ("Freeze: holds the sound at the Position marker for as long as you hold the key.\nTip: drag on the map while frozen to scan through the sound.");
+    loopBtn.setTooltip ("Loop: repeats the part between Loop Start and Loop End while a key is held, crossfaded partial by partial.\nTip: right-click the map to set the loop points.");
+    formantKeepBtn.setTooltip ("Formant preserve: keeps the body / vowel of the sound in place when you play far from the root note, so high notes do not sound like chipmunks.");
+    noisePitchBtn.setTooltip ("Noise follows pitch: transposes the noise layer (breath, bow, air) with the keys. Off keeps the noise the same on every note. Always on for unpitched sounds.");
     freezeAtt = std::make_unique<AudioProcessorValueTreeState::ButtonAttachment> (p.state, param::freeze, freezeBtn);
     loopAtt   = std::make_unique<AudioProcessorValueTreeState::ButtonAttachment> (p.state, param::loop, loopBtn);
     keepAtt   = std::make_unique<AudioProcessorValueTreeState::ButtonAttachment> (p.state, param::formantKeep, formantKeepBtn);
     noiseAtt  = std::make_unique<AudioProcessorValueTreeState::ButtonAttachment> (p.state, param::noisePitch, noisePitchBtn);
 
-    knob (param::morph, "Morph", reshape)->setTooltip ("Blend from sample A to sample B, harmonic by harmonic.");
-    knob (param::speed, "Stretch", reshape)->setTooltip ("Playback speed through the sample; pitch is unchanged.");
-    knob (param::formant, "Formant", reshape)->setTooltip ("Shift the spectral envelope up or down (+-12 semitones).");
-    knob (param::inharm, "Inharm.", reshape)->setTooltip ("Stretch (+) or squeeze (-) the upper partials, like a piano or bell.");
-    knob (param::partials, "Partials", reshape)->setTooltip ("How many partials play (the strongest first).");
-    knob (param::blur, "Blur", reshape)->setTooltip ("Smooth the partial levels over time.");
+    knob (param::morph, "Morph", reshape);
+    knob (param::rootB, "B Root", reshape);
+    knob (param::tuneB, "B Tune", reshape);
+    knob (param::speed, "Stretch", reshape);
+    knob (param::formant, "Formant", reshape);
+    knob (param::inharm, "Inharm.", reshape);
+    knob (param::partials, "Partials", reshape);
+    knob (param::blur, "Blur", reshape);
 
-    knob (param::posStart, "Position", playback)->setTooltip ("Where in the sample notes start. Click or drag on the map too.");
+    knob (param::posStart, "Position", playback);
     knob (param::loopStart, "Loop Start", playback);
     knob (param::loopEnd, "Loop End", playback);
-    knob (param::loopFade, "X-Fade", playback)->setTooltip ("Loop crossfade length, as a share of the loop.");
+    knob (param::loopFade, "X-Fade", playback);
 
-    knob (param::balance, "Harm/Noise", tone)->setTooltip ("Left: sines only. Centre: both. Right: noise only.");
-    knob (param::transient, "Transient", tone)->setTooltip ("Level of the original attack (first 30 ms).");
+    knob (param::balance, "Harm/Noise", tone);
+    knob (param::transient, "Transient", tone);
 
     knob (param::attack, "Attack", amp);
     knob (param::decay, "Decay", amp);
     knob (param::sustain, "Sustain", amp);
     knob (param::release, "Release", amp);
-    knob (param::velSens, "Velocity", amp)->setTooltip ("How much key velocity changes the level.");
+    knob (param::velSens, "Velocity", amp);
 
-    knob (param::root, "Root", global)->setTooltip ("Root note override. Auto = use the detected pitch.");
+    knob (param::root, "Root", global);
     knob (param::glide, "Glide", global);
-    knob (param::bendRange, "Bend", global)->setTooltip ("Pitch-bend range in semitones.");
-    knob (param::quality, "Quality", global)->setTooltip ("Maximum partials per voice: lower it to save CPU.");
+    knob (param::bendRange, "Bend", global);
+    knob (param::quality, "Quality", global);
     knob (param::gain, "Output", global);
 
     keyboard.setAvailableRange (21, 108);
@@ -74,6 +84,15 @@ EditorContent::EditorContent (SpectraProcessor& p)
     keyboard.setScrollButtonsVisible (false);
     keyboard.setWantsKeyboardFocus (false);
 
+    addAndMakeVisible (logoHotspot);
+    infoHotspot.setTooltip ("Detected root note and frequency of sample A, number of partials found, and the sample rate it was analysed at.");
+    addAndMakeVisible (infoHotspot);
+    balance.setTooltip ("Harmonic / noise balance: one bar per harmonic (or frequency band for unpitched sounds). Teal = sine partials, pink = noise. It follows the newest playing note, or shows the whole sound when idle.");
+    map.setTooltip ("Partial map: time left to right, pitch bottom to top, brightness = level, pink haze = noise layer. Teal lines are playing notes.\nClick or drag: set the start position. Right-click: loop points. Drop a file here to load it as A.");
+    logoHotspot.setTooltip ("About SPECTRA: version, credits and quick tips.");
+    logoHotspot.onClick = [this] { about.show(); };
+    addChildComponent (about);
+
     setSize (designW, designH);
 }
 
@@ -82,6 +101,7 @@ EditorContent::~EditorContent() = default;
 Knob* EditorContent::knob (const char* id, const String& title, OwnedArray<Knob>& into)
 {
     auto* k = into.add (new Knob (proc.state, id, title));
+    k->setTooltip (tooltipFor (id));
     addAndMakeVisible (k);
     return k;
 }
@@ -97,7 +117,11 @@ void EditorContent::resized()
     top.removeFromRight (10);
     slotA.setBounds (top.removeFromRight (184));
     top.removeFromRight (10);
-    presetBtn.setBounds (top.removeFromRight (132).reduced (0, 6));
+    nextPresetBtn.setBounds (top.removeFromRight (28).reduced (0, 8));
+    top.removeFromRight (2);
+    presetBtn.setBounds (top.removeFromRight (128).reduced (0, 6));
+    top.removeFromRight (2);
+    prevPresetBtn.setBounds (top.removeFromRight (28).reduced (0, 8));
 
     // Main row
     auto mainRow = Rectangle<int> (m, 86, designW - 2 * m, 370);
@@ -150,6 +174,9 @@ void EditorContent::resized()
     keyboard.setBounds (m, 630, designW - 2 * m, 78);
     keyboard.setKeyWidth ((float) keyboard.getWidth() / 52.0f);   // 52 white keys, A0 .. C8
     footer = { m + 4, 712, designW - 2 * m - 8, 44 };
+    logoHotspot.setBounds (header.getX() + 24, header.getY() + 12, 196, header.getHeight() - 24);
+    infoHotspot.setBounds (infoBox);
+    about.setBounds (getLocalBounds());
 }
 
 void EditorContent::paint (Graphics& g)
@@ -166,8 +193,20 @@ void EditorContent::paint (Graphics& g)
         title.setExtraKerningFactor (0.16f);
         g.setFont (title);
         g.setColour (colours::teal);
-        g.drawText ("SPECTRA", h.removeFromLeft (222), Justification::centredLeft, false);
-        LookAndFeel::drawSectionTitle (g, "ADDITIVE RESYNTHESIS", h.withWidth (180), Justification::centredLeft, 10.5f);
+        // Logo, with version and vendor underneath (click the logo for the About page).
+        auto logo = h.removeFromLeft (230);
+        g.drawText ("SPECTRA", logo.withTrimmedBottom (18), Justification::centredLeft, false);
+        Font small { FontOptions (11.0f) };
+        small.setExtraKerningFactor (0.08f);
+        g.setFont (small);
+        g.setColour (colours::textDim);
+        g.drawText ("v" SPECTRA_VERSION "   " SPECTRA_VENDOR, logo.withTrimmedTop (logo.getHeight() - 22).translated (2, -4),
+                    Justification::centredLeft, true);
+        if (logoHotspot.isMouseOver())
+        {
+            g.setColour (colours::teal.withAlpha (0.6f));
+            g.fillRect (logoHotspot.getBounds().getX() + 2, logoHotspot.getBounds().getBottom() - 1, 168, 2);
+        }
         g.setColour (colours::panelEdge.withAlpha (0.6f));
         g.drawHorizontalLine (header.getBottom(), 16.0f, (float) designW - 16.0f);
 
@@ -232,9 +271,7 @@ void EditorContent::showPresetMenu()
     PopupMenu m;
     m.addSectionHeader ("Factory (keeps your samples)");
     m.addSubMenu ("Factory presets", factory);
-    const auto files = SpectraProcessor::getPresetFolder().findChildFiles (File::findFiles, false, "*.spectra");
-    Array<File> sorted (files);
-    sorted.sort();
+    const auto sorted = SpectraProcessor::getUserPresets();
     m.addSectionHeader ("Your presets");
     if (sorted.isEmpty()) m.addItem (-1, "(none saved yet)", false);
     for (int i = 0; i < sorted.size() && i < 500; ++i) m.addItem (1000 + i, sorted[i].getFileNameWithoutExtension());
@@ -298,6 +335,7 @@ void EditorContent::refresh()
         repaint (footer);
     }
     repaint (balPanel.withHeight (44));   // morph % label
+    repaint (logoHotspot.getBounds());     // hover underline
 }
 
 // =================================================================== editor

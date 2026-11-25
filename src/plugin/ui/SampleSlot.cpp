@@ -8,8 +8,8 @@ using namespace juce;
 SampleSlot::SampleSlot (SpectraProcessor& p, int s) : proc (p), slot (s)
 {
     setMouseCursor (MouseCursor::PointingHandCursor);
-    setTooltip (slot == 0 ? "Sample A: click to load, or drop a WAV / AIFF / FLAC here. Right-click to clear."
-                          : "Sample B (morph target): click to load, or drop a file here. Right-click to clear.");
+    setTooltip (slot == 0 ? "Sample A, the main sound: click to browse, or drop a WAV / AIFF / FLAC here. The note on the right is the detected root (change it with Root).\nRight-click to clear or to find the original file."
+                          : "Sample B, the morph target: click to browse, or drop a file here. The note on the right is B's detected root; it plays in tune with A automatically. Use B Root / B Tune to correct or detune it.\nRight-click to clear.");
 }
 
 bool SampleSlot::isAudioFile (const String& f)
@@ -20,12 +20,21 @@ bool SampleSlot::isAudioFile (const String& f)
 
 void SampleSlot::refresh()
 {
-    String name;
-    if (auto pt = proc.getPatch (slot)) name = pt->name;
+    String name, note;
+    if (auto pt = proc.getPatch (slot))
+    {
+        name = pt->name;
+        // Detected root, or the override if one is set (A: Root, B: B Root).
+        const int ov = (int) proc.state.getRawParameterValue (slot == 0 ? param::root : param::rootB)->load();
+        if (ov > 0)                    note = MidiMessage::getMidiNoteName (ov, true, true, 5);
+        else if (pt->model->pitched)   note = MidiMessage::getMidiNoteName (roundToInt (pt->rootMidi()), true, true, 5);
+        else                           note = "noise";
+    }
     const bool loading = proc.isLoading (slot);
-    if (name != shownName || loading != shownLoading)
+    if (name != shownName || note != shownNote || loading != shownLoading)
     {
         shownName = name;
+        shownNote = note;
         shownLoading = loading;
         repaint();
     }
@@ -54,7 +63,16 @@ void SampleSlot::paint (Graphics& g)
     else                           label << shownName;
     g.setColour (filled ? colours::bg : (shownName.isEmpty() && ! shownLoading ? colours::textDim : colours::text));
     g.setFont (FontOptions (jlimit (12.0f, 17.0f, getHeight() * 0.36f), filled ? Font::bold : Font::plain));
-    g.drawFittedText (label, getLocalBounds().reduced (14, 2), Justification::centred, 1);
+    auto textArea = getLocalBounds().reduced (12, 2);
+    if (shownNote.isNotEmpty() && ! shownLoading)
+    {
+        g.setFont (FontOptions (jlimit (10.0f, 14.0f, getHeight() * 0.28f)));
+        g.setColour ((filled ? colours::bg : colours::teal).withAlpha (0.85f));
+        g.drawText (shownNote, textArea.removeFromRight (36), Justification::centredRight);
+        g.setFont (FontOptions (jlimit (12.0f, 17.0f, getHeight() * 0.36f), filled ? Font::bold : Font::plain));
+        g.setColour (filled ? colours::bg : colours::text);
+    }
+    g.drawFittedText (label, textArea, Justification::centred, 1);
 }
 
 void SampleSlot::openChooser()

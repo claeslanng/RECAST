@@ -72,6 +72,19 @@ AudioProcessorValueTreeState::ParameterLayout createLayout()
     l.add (std::make_unique<APF> (pid (morph), "Morph A-B", NormalisableRange<float> (0.0f, 1.0f), 0.0f,
                                   AudioParameterFloatAttributes().withStringFromValueFunction ([] (float v, int) { return String (roundToInt (v * 100)) + " %"; })));
 
+    l.add (std::make_unique<API> (pid (rootB), "B Root Note", 0, 127, 0,
+                                  AudioParameterIntAttributes().withStringFromValueFunction ([] (int v, int) { return v == 0 ? String ("Auto") : noteName (v); })));
+    l.add (std::make_unique<APF> (pid (tuneB), "B Tune", NormalisableRange<float> (-24.0f, 24.0f, 0.01f), 0.0f,
+                                  AudioParameterFloatAttributes().withStringFromValueFunction ([] (float v, int)
+                                  {
+                                      const int cents = roundToInt (v * 100.0f);
+                                      if (cents == 0) return String ("0 st");
+                                      const int st = cents / 100, ct = std::abs (cents % 100);
+                                      String t = (cents > 0 ? "+" : "-") + String (std::abs (st)) + " st";
+                                      if (ct != 0) t << " " << ct << " ct";
+                                      return t;
+                                  })));
+
     // ---- Amp
     l.add (std::make_unique<APF> (pid (attack),  "Attack",  skewed (0.0f, 5000.0f, 200.0f), 1.0f, withLabel ("ms", 0)));
     l.add (std::make_unique<APF> (pid (decay),   "Decay",   skewed (1.0f, 10000.0f, 500.0f), 500.0f, withLabel ("ms", 0)));
@@ -100,7 +113,7 @@ Refs::Refs (AudioProcessorValueTreeState& s)
     loopStart = p (param::loopStart); loopEnd = p (param::loopEnd); loopFade = p (param::loopFade);
     balance = p (param::balance); partials = p (param::partials); inharm = p (param::inharm);
     formant = p (param::formant); formantKeep = p (param::formantKeep); blur = p (param::blur);
-    noisePitch = p (param::noisePitch); morph = p (param::morph);
+    noisePitch = p (param::noisePitch); morph = p (param::morph); rootB = p (param::rootB); tuneB = p (param::tuneB);
     attack = p (param::attack); decay = p (param::decay); sustain = p (param::sustain); release = p (param::release);
     velSens = p (param::velSens); transient = p (param::transient);
     root = p (param::root); glide = p (param::glide); bendRange = p (param::bendRange);

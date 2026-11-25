@@ -168,6 +168,11 @@ int main (int argc, char** argv)
         auto half = render (*A, B.get(), sr, len, 0, [] (VoiceSettings& s, double) { s.morph = 0.5f; });
         auto onlyB = render (*A, B.get(), sr, len, 0, [] (VoiceSettings& s, double) { s.morph = 1.0f; });
         writeWav (outDir.getChildFile (nA + " morph 50% " + nB + ".wav"), half, sr);
+        auto bUp = render (*A, B.get(), sr, len, 0, [] (VoiceSettings& s, double) { s.morph = 1.0f; s.tuneB = 12.0f; });
+        const int rootB = (int) std::lround (hzToMidi (B->f0)) + 12;
+        auto bRoot = render (*A, B.get(), sr, len, 0, [rootB] (VoiceSettings& s, double) { s.morph = 1.0f; s.rootOverrideB = rootB; });
+        std::cout << "  B tuning: centroid B " << String (centroid (onlyB, sr), 0) << " Hz, B Tune +12 " << String (centroid (bUp, sr), 0)
+                  << " Hz (x2 expected), B Root one octave up " << String (centroid (bRoot, sr), 0) << " Hz (x0.5 expected)" << std::endl;
         std::cout << "  morph -> " << nB << ": centroid A " << String (centroid (plain, sr), 0) << ", 50% " << String (centroid (half, sr), 0)
                   << ", 100% " << String (centroid (onlyB, sr), 0) << " Hz, click ratio of sweep " << String (clickiness (sweep), 1) << "\n";
     }

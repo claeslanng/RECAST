@@ -6,7 +6,7 @@ namespace spectra::ui
 /** Time x frequency view of sample A: partials as lines (brightness = amplitude) over a pink
     haze for the noise layer, with per-voice playheads, the position / freeze marker and the
     loop region. Click or drag to set the start position; right-click for loop points. */
-class PartialMap : public juce::Component,
+class PartialMap : public juce::Component, public juce::SettableTooltipClient,
                    public juce::FileDragAndDropTarget
 {
 public:

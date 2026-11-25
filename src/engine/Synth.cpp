@@ -256,7 +256,7 @@ void SineBank::render (const Model& mA, const ChannelModel& cm, const Ctx& c, fl
                 {
                     const int b = harmB[h];
                     tgt = (1.0f - mo) * tgt + mo * ampAt (*cb, pB, b);
-                    ratio = blendRatio (ratio, cb->r (pB.fm, b), mo);
+                    ratio = blendRatio (ratio, cb->r (pB.fm, b) * c.ratioScaleB, mo);
                     matched = true;
                 }
             }
@@ -281,7 +281,7 @@ void SineBank::render (const Model& mA, const ChannelModel& cm, const Ctx& c, fl
         {
             const int idx = S + b;
             float tgt = b < limitB ? ampAt (*cb, pB, b) : 0.0f;
-            const double ratio = cb->r (pB.fm, b);
+            const double ratio = cb->r (pB.fm, b) * c.ratioScaleB;
             bool matched = false;
             if (harmonicMatch && ratio > 0.0)
             {
@@ -290,7 +290,7 @@ void SineBank::render (const Model& mA, const ChannelModel& cm, const Ctx& c, fl
             }
             tgt = matched ? 0.0f : tgt * mo;
             double w;
-            tgt = slotTarget (idx, tgt, ratio, c.modelB->f0, *cb, pB.fe, c, w);
+            tgt = slotTarget (idx, tgt, ratio, c.modelB->f0 / c.ratioScaleB, *cb, pB.fe, c, w);
             if (amp[idx] == 0.0f && tgt > 0.0f)
                 startPhase (idx, *cb, cb->numFrames, pB.fa, pB.ps, w, b, 0.0);
             if (w >= 0.0) tab.get (w, ci[idx], cr[idx]);
@@ -544,6 +544,16 @@ void Voice::renderChunk (float* L, float* R, int num, const VoiceSettings& s) no
     ctx.loopPosStart = m.timeToFrame (tStart - loopLen);
     ctx.loopPosEnd = m.timeToFrame (tEnd - loopLen);
     ctx.modelB = B;
+    // B plays at the same note as A: its partials are relative to its own detected pitch, moved by
+    // the B root override (if set) and B tune.
+    double ratioScaleB = 1.0;
+    if (haveB)
+    {
+        const double autoRootB = hzToMidi (B->f0);
+        const double rootB = s.rootOverrideB > 0 ? (double) s.rootOverrideB : autoRootB;
+        ratioScaleB = std::pow (2.0, (autoRootB - rootB + s.tuneB) / 12.0);
+    }
+    ctx.ratioScaleB = ratioScaleB;
     ctx.morph = morph;
     if (haveB) ctx.posB = B->timeToFrame (std::min (tEnd * timeScaleB, B->lengthSeconds()));
     ctx.noteFreq = noteFreq;
@@ -606,6 +616,7 @@ void Voice::renderChunk (float* L, float* R, int num, const VoiceSettings& s) no
     nctx.modelB = B;
     nctx.morph = morph;
     nctx.timeScaleB = timeScaleB;
+    nctx.freqScaleB = noiseFollows ? ratioScaleB : 1.0;
     noise.render (m, nctx, tmp[0], chans > 1 ? tmp[1] : nullptr, num);
 
     // ---- envelope, velocity, voice-steal fade
