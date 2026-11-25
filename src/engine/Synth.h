@@ -93,6 +93,8 @@ public:
         bool   formantOn = false;
         bool   formantKeep = false;  // sample the envelope at the sounding frequency
         float  formantFactor = 1;    // 2^(semitones/12)
+        float  log2FormantFactor = 0;
+        float  log2PitchRatio = 0;   // log2 (note frequency / f0), for formant preserve
     };
 
     /** Adds num (<= maxBlock) samples into out. */

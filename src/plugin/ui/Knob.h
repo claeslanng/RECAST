@@ -4,7 +4,7 @@
 namespace spectra::ui
 {
 /** Rotary knob with its name underneath and the value below that, bound to a parameter. */
-class Knob : public juce::Component
+class Knob : public juce::Component, public juce::SettableTooltipClient
 {
 public:
     Knob (juce::AudioProcessorValueTreeState& state, const juce::String& paramId, const juce::String& title)
@@ -34,12 +34,18 @@ public:
         auto r = getLocalBounds();
         const int textH = juce::jmin (34, r.getHeight() / 3);
         auto t = r.removeFromBottom (textH);
-        const float fs = juce::jlimit (10.0f, 15.0f, textH * 0.42f);
+        const float fs = juce::jlimit (11.0f, 16.0f, textH * 0.44f);
         g.setFont (juce::FontOptions (fs));
         g.setColour (juce::Colour (0xffc9ced6));
-        g.drawText (name, t.removeFromTop (textH / 2), juce::Justification::centred);
+        g.drawFittedText (name, t.removeFromTop (textH / 2), juce::Justification::centred, 1);
         g.setColour (juce::Colours::white);
-        g.drawText (param->getCurrentValueAsText(), t, juce::Justification::centred);
+        g.drawFittedText (param->getCurrentValueAsText(), t, juce::Justification::centred, 1);
+    }
+
+    void setTooltip (const juce::String& t) override
+    {
+        SettableTooltipClient::setTooltip (t);
+        slider.setTooltip (t);
     }
 
     juce::Slider slider;

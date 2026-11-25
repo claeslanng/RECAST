@@ -1,6 +1,7 @@
 #include "Synth.h"
 #include "Pitch.h"
 #include "SineKernel.h"
+#include "FastMath.h"
 #include <algorithm>
 #include <cmath>
 
@@ -12,12 +13,13 @@ constexpr double twoPi = 6.283185307179586476925286766559;
 constexpr double pi    = 3.1415926535897932384626433832795;
 constexpr double wNyq  = twoPi * 0.45;   // partials above 0.45 x sample rate are dropped
 
-/** Log-domain interpolation of two frequency ratios (either may be missing = 0). */
+/** Interpolation of two frequency ratios (either may be missing = 0). Partners are close in
+    frequency (loop) or the same harmonic (morph), so linear is indistinguishable from log here. */
 inline double blendRatio (double a, double b, double x) noexcept
 {
     if (a <= 0.0) return b;
     if (b <= 0.0) return a;
-    return a * std::pow (b / a, x);
+    return a + (b - a) * x;
 }
 
 struct FramePos
@@ -125,12 +127,14 @@ float SineBank::slotTarget (int idx, float tgt, double ratio, double f0, const C
         else if (tgt > 0.0f)
         {
             tgt *= c.gain;
-            if (c.formantOn)
+            if (c.formantOn && ! envModel.formant.empty())
             {
-                const double fo = ratio * f0;                                   // where the partial was
-                const double fe = (c.formantKeep ? fs : fo) / c.formantFactor;  // where to read the envelope
-                const float db = std::clamp (envModel.envelopeDb (envFrame, fe) - envModel.envelopeDb (envFrame, fo), -40.0f, 24.0f);
-                tgt *= std::exp (db * 0.1151292546f);
+                // Read the envelope at the shifted frequency relative to where the partial was.
+                const float lfo = fast::log2 ((float) (ratio * f0));
+                float lfe = lfo - c.log2FormantFactor;
+                if (c.formantKeep) lfe += c.log2PitchRatio + (stretch != 1.0 ? fast::log2 ((float) stretch) : 0.0f);
+                const float db = std::clamp (envModel.envelopeDbLog2 (envFrame, lfe) - envModel.envelopeDbLog2 (envFrame, lfo), -40.0f, 24.0f);
+                tgt *= fast::exp2 (db * 0.16609640f);   // 10^(dB/20)
             }
         }
     }
@@ -215,7 +219,7 @@ void SineBank::render (const Model& mA, const ChannelModel& cm, const Ctx& c, fl
             {
                 const float a = ampAt (m, p, s), r = m.r (p.fm, s);
                 if (a <= 0.0f || r <= 0.0f) continue;
-                const int h = (int) std::lround (r);
+                const int h = (int) (r + 0.5f);
                 if (h < 1 || h >= 512 || std::abs (r - h) > 0.25f) continue;
                 if (map[h] < 0 || ampAt (m, p, map[h]) < a) map[h] = (int16_t) s;
             }
@@ -247,7 +251,7 @@ void SineBank::render (const Model& mA, const ChannelModel& cm, const Ctx& c, fl
             bool matched = false;
             if (harmonicMatch && ratio > 0.0)
             {
-                const int h = (int) std::lround (ratio);
+                const int h = (int) (ratio + 0.5);
                 if (h >= 1 && h < 512 && std::abs (ratio - h) <= 0.25 && harmA[h] == s && harmB[h] >= 0)
                 {
                     const int b = harmB[h];
@@ -281,7 +285,7 @@ void SineBank::render (const Model& mA, const ChannelModel& cm, const Ctx& c, fl
             bool matched = false;
             if (harmonicMatch && ratio > 0.0)
             {
-                const int h = (int) std::lround (ratio);
+                const int h = (int) (ratio + 0.5);
                 matched = h >= 1 && h < 512 && std::abs (ratio - h) <= 0.25 && harmB[h] == b && harmA[h] >= 0;
             }
             tgt = matched ? 0.0f : tgt * mo;
@@ -549,6 +553,8 @@ void Voice::renderChunk (float* L, float* R, int num, const VoiceSettings& s) no
     ctx.inharmB = 0.003f * s.inharm * std::abs (s.inharm);
     ctx.blurCoef = s.blurMs > 0.0f ? (float) (1.0 - std::exp (-num / (s.blurMs * 0.001 * outRate))) : 0.0f;
     ctx.formantFactor = formantFactor;
+    ctx.log2FormantFactor = s.formantSemis / 12.0f;
+    ctx.log2PitchRatio = (float) std::log2 (pitchRatio);
     ctx.formantKeep = s.formantKeep;
     ctx.formantOn = std::abs (s.formantSemis) > 0.01f || (s.formantKeep && std::abs (pitchRatio - 1.0) > 1e-3);
     for (int c = 0; c < chans; ++c)

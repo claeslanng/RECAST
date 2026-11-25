@@ -88,3 +88,13 @@ target_compile_definitions(spectra_plugintest PRIVATE ${SPECTRA_DEFS} JucePlugin
 target_link_libraries(spectra_plugintest
     PRIVATE juce::juce_audio_utils juce::juce_audio_formats juce::juce_dsp
     PUBLIC juce::juce_recommended_config_flags juce::juce_recommended_warning_flags)
+
+# Offscreen editor screenshot for checking the UI: tests/ui_snapshot.cpp
+juce_add_gui_app(spectra_snapshot PRODUCT_NAME "spectra_snapshot")
+target_sources(spectra_snapshot PRIVATE tests/ui_snapshot.cpp ${SPECTRA_ENGINE_SOURCES} ${SPECTRA_PLUGIN_SOURCES})
+target_include_directories(spectra_snapshot PRIVATE src)
+target_compile_definitions(spectra_snapshot PRIVATE ${SPECTRA_DEFS} JucePlugin_Name="SPECTRA" JUCE_MODAL_LOOPS_PERMITTED=1)
+set_target_properties(spectra_snapshot PROPERTIES WIN32_EXECUTABLE FALSE)
+target_link_libraries(spectra_snapshot
+    PRIVATE juce::juce_audio_utils juce::juce_audio_formats juce::juce_dsp
+    PUBLIC juce::juce_recommended_config_flags juce::juce_recommended_warning_flags)

@@ -284,6 +284,7 @@ void SpectraProcessor::processBlock (AudioBuffer<float>& buffer, MidiBuffer& mid
 void SpectraProcessor::getStateInformation (MemoryBlock& dest)
 {
     auto xml = state.copyState().createXml();
+    if (uiWidth.load() > 0) xml->setAttribute ("uiWidth", uiWidth.load());
     for (int slot = 0; slot < 2; ++slot)
         if (auto pt = patches[(size_t) slot].get())
             xml->setAttribute (slot == 0 ? "sampleA" : "sampleB", pt->path);
@@ -296,6 +297,8 @@ void SpectraProcessor::setStateInformation (const void* data, int size)
     if (xml == nullptr || ! xml->hasTagName (state.state.getType()))
         return;
     const String paths[2] = { xml->getStringAttribute ("sampleA"), xml->getStringAttribute ("sampleB") };
+    if (xml->hasAttribute ("uiWidth")) uiWidth.store (xml->getIntAttribute ("uiWidth"));
+    xml->removeAttribute ("uiWidth");
     xml->removeAttribute ("sampleA");
     xml->removeAttribute ("sampleB");
     state.replaceState (ValueTree::fromXml (*xml));

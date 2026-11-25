@@ -13,7 +13,9 @@ int main (int argc, char** argv)
 {
     double rate = 48000.0, seconds = 4.0;
     int block = 256, numVoices = 16;
-    File wavOut, input;
+    File wavOut, input, inputB;
+    float morph = 0.0f, formant = 0.0f;
+    bool loop = false, noNoise = false;
     for (int i = 1; i < argc; ++i)
     {
         const String a = String::fromUTF8 (argv[i]);
@@ -21,6 +23,11 @@ int main (int argc, char** argv)
         else if (a == "--block" && i + 1 < argc) block = String (argv[++i]).getIntValue();
         else if (a == "--voices" && i + 1 < argc) numVoices = String (argv[++i]).getIntValue();
         else if (a == "--seconds" && i + 1 < argc) seconds = String (argv[++i]).getDoubleValue();
+        else if (a == "--b" && i + 1 < argc) inputB = File::getCurrentWorkingDirectory().getChildFile (String::fromUTF8 (argv[++i]));
+        else if (a == "--morph" && i + 1 < argc) morph = String (argv[++i]).getFloatValue();
+        else if (a == "--formant" && i + 1 < argc) formant = String (argv[++i]).getFloatValue();
+        else if (a == "--loop") loop = true;
+        else if (a == "--nonoise") noNoise = true;
         else if (a == "--wav" && i + 1 < argc) wavOut = File::getCurrentWorkingDirectory().getChildFile (String::fromUTF8 (argv[++i]));
         else input = File::getCurrentWorkingDirectory().getChildFile (a);
     }
@@ -31,6 +38,14 @@ int main (int argc, char** argv)
     AudioBuffer<float> y ((int) r->numChannels, (int) r->lengthInSamples);
     r->read (&y, 0, y.getNumSamples(), 0, true, true);
     auto model = analyse (y.getArrayOfReadPointers(), jmin (2, y.getNumChannels()), y.getNumSamples(), r->sampleRate);
+    std::unique_ptr<Model> modelB;
+    if (inputB != File())
+    {
+        std::unique_ptr<AudioFormatReader> rb (fm.createReaderFor (inputB));
+        AudioBuffer<float> yb ((int) rb->numChannels, (int) rb->lengthInSamples);
+        rb->read (&yb, 0, yb.getNumSamples(), 0, true, true);
+        modelB = analyse (yb.getArrayOfReadPointers(), jmin (2, yb.getNumChannels()), yb.getNumSamples(), rb->sampleRate);
+    }
 
     std::cout << input.getFileName() << ": " << model->numChannels << " ch, " << model->maxSlots() << " slots, "
               << numVoices << " voices, " << rate << " Hz, block " << block << "\n";
@@ -45,10 +60,14 @@ int main (int argc, char** argv)
         s.loop = false;
         s.speed = (float) (model->lengthSeconds() / seconds * 0.98);   // stay inside the sample for the whole run
         s.release = 0.5f;
+        s.morph = morph;
+        s.formantSemis = formant;
+        if (noNoise) s.noiseGain = 0.0f;
+        if (loop) { s.loop = true; s.loopStart = 0.3f; s.loopEnd = 0.6f; s.loopFade = 0.4f; s.speed = 1.0f; }
         for (auto& v : voices) v.prepare (rate, 512);
         const double root = hzToMidi (model->f0);
         for (int i = 0; i < numVoices; ++i)
-            voices[(size_t) i].start (model.get(), nullptr, (int) std::lround (root) - 12 + (i * 24) / std::max (1, numVoices - 1),
+            voices[(size_t) i].start (model.get(), modelB.get(), (int) std::lround (root) - 12 + (i * 24) / std::max (1, numVoices - 1),
                                       0.8f, s, -1.0, (uint64_t) i + 1, (uint32_t) i + 1);
 
         AudioBuffer<float> out (2, total);

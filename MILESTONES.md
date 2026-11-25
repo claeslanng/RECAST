@@ -138,3 +138,23 @@ The noise layer follows loop, morph and formant as well.
 **pluginval:** strictness 5: SUCCESS. The score at the original pitch is still 83.8.
 
 **How to test:** listen to the renders first. In FL Studio these controls appear in the host's parameter list (the plugin's ▼ menu → *Browse parameters*). The proper knobs and the Slot B loader come in milestone 6.
+
+## 6. Full UI
+
+Follows `reference\SPECTRA concept.png`: dark theme, teal `#5ee0c8` for harmonics and controls, pink `#ff6fa8` for noise. Screenshots: `renders\ui_100.png` (100 %) and `renders\ui_150.png` (150 %).
+
+- **Header:** an **A** and a **B** slot. Click to load, drop a file on them, right-click to clear. Next to them: detected note (FL naming), Hz, number of partials and sample rate.
+- **Partial map:** time × frequency (log scale). Brightness shows partial level, and the pink haze is the noise layer. It shows a teal **playhead for every sounding voice**, the start-position marker (it becomes the **FREEZE** marker when frozen) and the **loop region** with its crossfade zone. Click or drag on the map to set the start position. Right-click for loop start/end. Drop a file on it to load slot A. The **LOOP** and **FREEZE** buttons sit above it.
+- **Harmonic / noise balance:** one bar per harmonic (or per frequency band for unpitched sounds), teal = sines and pink = noise, live at the newest voice's playhead. When nothing plays it shows the average over the sound. The morph amount is shown top right.
+- **Reshape:** Morph, Stretch, Formant, Inharm., Partials, Blur.
+- **Playback / Tone / Amp / Global groups:** every other parameter, plus the *Formant preserve* and *Noise follows pitch* switches. Double-click a knob to reset it, hover for a tooltip.
+- **Keyboard:** A0–C8, FL naming (middle C = C5). It lights up for notes from FL's piano roll too.
+- **Footer:** CPU use and voice count, or the last error (for example an unreadable file).
+- **Resizable:** drag the bottom-right corner. Everything is drawn as vectors and scales together, so it stays sharp at any size and at 100 % or 150 % Windows scaling. The size is saved with the project.
+- Not in v1: *Paint / Erase* partials on the map (planned for v2, per the brief).
+
+Engine fixes made while testing the UI: morph used 7x the CPU it should (a slow rounding call in the harmonic matching); it's now about 2x plain playback, as expected for two oscillator banks. Formant processing got faster maths (75 % → 55 % for 16 voices).
+
+**pluginval:** strictness 5, including editor tests: SUCCESS.
+
+**How to test:** install the build (README), open SPECTRA in FL Studio, and drop `PAD C5.wav` on **A** and `VOILIN C6.wav` on **B**. Hold a chord: you should see one playhead per note moving across the map and the balance bars moving. Turn **Morph**, click **LOOP** and **FREEZE**, and drag on the map. Resize the window from the corner.

@@ -41,6 +41,19 @@ struct ChannelModel
     float r (int f, int s) const     { return ratio[(size_t) f * numSlots + s]; }
     float ph (int f, int s) const    { return phase[(size_t) f * numSlots + s]; }
 
+    /** Envelope in dB for frame f at a frequency given as log2(Hz) (fast path for the synth). */
+    float envelopeDbLog2 (int f, float log2Hz) const noexcept
+    {
+        constexpr float lo = 5.321928f;                 // log2 (40)
+        constexpr float span = 14.287712f - 5.321928f;  // log2 (20000) - log2 (40)
+        float e = (log2Hz - lo) * ((formantPoints - 1) / span);
+        e = e < 0.0f ? 0.0f : (e > formantPoints - 1 ? (float) (formantPoints - 1) : e);
+        const int i = e >= formantPoints - 1 ? formantPoints - 2 : (int) e;
+        const float fr = e - (float) i;
+        const float* row = formant.data() + (size_t) f * formantPoints;
+        return row[i] + fr * (row[i + 1] - row[i]);
+    }
+
     /** Envelope in dB at frequency hz for frame f (linear interpolation on the log grid). */
     float envelopeDb (int f, double hz) const noexcept
     {

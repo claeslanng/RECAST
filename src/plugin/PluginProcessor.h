@@ -55,6 +55,7 @@ public:
     // ---- for the UI: model time (seconds) of each sounding voice, < 0 when idle.
     std::array<std::atomic<float>, voicePool> voiceTimes;
     std::atomic<float> cpuLoad { 0.0f };   // fraction of the block duration spent rendering
+    std::atomic<int> uiWidth { 0 };         // last editor width (saved with the project)
 
     juce::AudioProcessorValueTreeState state;
     juce::MidiKeyboardState keyboardState;

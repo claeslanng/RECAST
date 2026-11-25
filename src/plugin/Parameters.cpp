@@ -19,7 +19,13 @@ static AudioParameterFloatAttributes withLabel (const String& unit, int decimals
 {
     return AudioParameterFloatAttributes()
         .withLabel (unit)
-        .withStringFromValueFunction ([decimals] (float v, int) { return String (v, decimals); });
+        .withStringFromValueFunction ([decimals, unit] (float v, int)
+        {
+            String t = decimals == 0 ? String (roundToInt (v)) : String (v, decimals);
+            if (unit == "ms" && v >= 1000.0f) t = String (v / 1000.0f, 2) + " s";
+            else if (unit.isNotEmpty()) t << " " << unit;
+            return t;
+        });
 }
 
 static String noteName (int midi)
