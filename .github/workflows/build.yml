@@ -9,7 +9,7 @@ on:
 
 jobs:
   windows:
-    runs-on: windows-latest
+    runs-on: windows-2022   # has Visual Studio 2022, like the local toolchain
     steps:
       - uses: actions/checkout@v4
 
