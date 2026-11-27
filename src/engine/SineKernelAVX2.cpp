@@ -2,7 +2,7 @@
 #include "SineKernel.h"
 #include <immintrin.h>
 
-namespace spectra
+namespace recast
 {
 static inline float hsum256 (__m256 v) noexcept
 {

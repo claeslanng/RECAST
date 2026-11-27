@@ -3,32 +3,32 @@
 #include "engine/Analysis.h"
 #include "engine/Serialization.h"
 
-namespace spectra
+namespace recast
 {
 using namespace juce;
 
-SpectraProcessor::SpectraProcessor()
+RecastProcessor::RecastProcessor()
     : AudioProcessor (BusesProperties().withOutput ("Output", AudioChannelSet::stereo(), true)),
-      state (*this, nullptr, "SPECTRA", param::createLayout()),
+      state (*this, nullptr, "RECAST", param::createLayout()),
       p (state)
 {
     for (auto& t : voiceTimes) t.store (-1.0f);
-    startTimerHz (10);
+    startTimerHz (20);
 }
 
-SpectraProcessor::~SpectraProcessor()
+RecastProcessor::~RecastProcessor()
 {
     stopTimer();
     loaderPool.removeAllJobs (true, 30000);
 }
 
-bool SpectraProcessor::isBusesLayoutSupported (const BusesLayout& layouts) const
+bool RecastProcessor::isBusesLayoutSupported (const BusesLayout& layouts) const
 {
     const auto& out = layouts.getMainOutputChannelSet();
     return out == AudioChannelSet::stereo() || out == AudioChannelSet::mono();
 }
 
-void SpectraProcessor::prepareToPlay (double sampleRate, int)
+void RecastProcessor::prepareToPlay (double sampleRate, int)
 {
     hostRate = sampleRate;
     for (auto& v : voices) v.prepare (sampleRate, maxSlots);
@@ -36,17 +36,19 @@ void SpectraProcessor::prepareToPlay (double sampleRate, int)
     outGain.setCurrentAndTargetValue (Decibels::decibelsToGain (p.gain->load()));
     sustained.fill (false);
     sustainPedal = false;
+    numHeld = 0;
+    monoVoice = nullptr;
     keyboardState.reset();
     audioRunning = true;
 }
 
-void SpectraProcessor::releaseResources()
+void RecastProcessor::releaseResources()
 {
     audioRunning = false;
 }
 
 // ------------------------------------------------------------------ loading
-void SpectraProcessor::loadSample (int slot, const File& file)
+void RecastProcessor::loadSample (int slot, const File& file)
 {
     slot = jlimit (0, 1, slot);
     ++loadingJobs[(size_t) slot];
@@ -94,7 +96,7 @@ void SpectraProcessor::loadSample (int slot, const File& file)
     });
 }
 
-void SpectraProcessor::publishPatch (int slot, const String& name, const String& path, std::unique_ptr<Model> model,
+void RecastProcessor::publishPatch (int slot, const String& name, const String& path, std::unique_ptr<Model> model,
                                      std::shared_ptr<const MemoryBlock> stored)
 {
     auto np = std::make_shared<Patch>();
@@ -106,24 +108,128 @@ void SpectraProcessor::publishPatch (int slot, const String& name, const String&
     patches[(size_t) jlimit (0, 1, slot)].publish (std::move (np));
 }
 
-void SpectraProcessor::clearSlot (int slot)
+void RecastProcessor::clearSlot (int slot)
 {
     patches[(size_t) jlimit (0, 1, slot)].publish (nullptr);
 }
 
-String SpectraProcessor::getLastError() const
+String RecastProcessor::getLastError() const
 {
     std::lock_guard<std::mutex> lock (errorMutex);
     return lastError;
 }
 
-void SpectraProcessor::timerCallback()
+void RecastProcessor::timerCallback()
 {
     for (auto& pt : patches) pt.collectGarbage (! audioRunning.load());
+    updateLoopSnap();
+}
+
+void RecastProcessor::swapSlots()
+{
+    auto a = patches[0].get(), b = patches[1].get();
+    patches[0].publish (b);
+    patches[1].publish (a);
+    // The root note override belongs to the sound, so it moves with it.
+    const float rootA = p.root->load(), rootB = p.rootB->load();
+    setParam (param::root, rootB);
+    setParam (param::rootB, rootA);
+}
+
+// ------------------------------------------------------------------ loops
+void RecastProcessor::updateLoopSnap()
+{
+    auto pt = patches[0].get();
+    const bool on = p.loopSnap->load() > 0.5f;
+    const float ls = p.loopStart->load(), le = p.loopEnd->load();
+    if (pt.get() == snapKeyPatch && ls == snapKeyStart && le == snapKeyEnd && on == snapKeyOn)
+        return;
+    snapKeyPatch = pt.get(); snapKeyStart = ls; snapKeyEnd = le; snapKeyOn = on;
+    if (pt == nullptr || ! on)
+    {
+        effLoopStart.store (jmin (ls, le));
+        effLoopEnd.store (jmax (ls, le));
+        return;
+    }
+    if (loopFinderPatch != pt)
+    {
+        loopFinder = std::make_unique<LoopFinder> (*pt->model);
+        loopFinderPatch = pt;
+    }
+    const auto snapped = loopFinder->snap (ls, le);
+    effLoopStart.store ((float) snapped.start);
+    effLoopEnd.store ((float) snapped.end);
+}
+
+bool RecastProcessor::findLoop()
+{
+    auto pt = patches[0].get();
+    if (pt == nullptr) return false;
+    if (loopFinderPatch != pt)
+    {
+        loopFinder = std::make_unique<LoopFinder> (*pt->model);
+        loopFinderPatch = pt;
+    }
+    const auto best = loopFinder->findBest();
+    setParam (param::loopStart, (float) best.start);
+    setParam (param::loopEnd, (float) best.end);
+    if (p.loopFade->load() < 0.15f) setParam (param::loopFade, 0.3f);
+    setParam (param::loop, 1.0f);
+    updateLoopSnap();
+    return true;
+}
+
+// ------------------------------------------------------------------ undo / redo
+void RecastProcessor::recordUndoPoint (bool userAction)
+{
+    if (restoring) return;
+    Snapshot snap { state.copyState(), patches[0].get(), patches[1].get(), getPresetName() };
+    if (undoPos >= 0)
+    {
+        const auto& cur = history[(size_t) undoPos];
+        const bool sameSamples = cur.a == snap.a && cur.b == snap.b;
+        const bool sameParams = cur.params.isEquivalentTo (snap.params);
+        if (sameSamples && sameParams) return;
+        // Parameter-only changes count when the user made them (not host automation).
+        if (sameSamples && ! userAction)
+        {
+            history[(size_t) undoPos].params = snap.params;   // follow automation silently
+            return;
+        }
+    }
+    history.resize ((size_t) (undoPos + 1));
+    history.push_back (std::move (snap));
+    if (history.size() > 100) history.erase (history.begin());
+    undoPos = (int) history.size() - 1;
+}
+
+void RecastProcessor::restore (const Snapshot& snap)
+{
+    restoring = true;
+    state.replaceState (snap.params.createCopy());
+    if (patches[0].get() != snap.a) patches[0].publish (snap.a);
+    if (patches[1].get() != snap.b) patches[1].publish (snap.b);
+    {
+        std::lock_guard<std::mutex> lock (errorMutex);
+        presetName = snap.preset;
+    }
+    restoring = false;
+}
+
+void RecastProcessor::undo()
+{
+    if (! canUndo()) return;
+    restore (history[(size_t) --undoPos]);
+}
+
+void RecastProcessor::redo()
+{
+    if (! canRedo()) return;
+    restore (history[(size_t) ++undoPos]);
 }
 
 // ------------------------------------------------------------------ voices
-VoiceSettings SpectraProcessor::readSettings() const
+VoiceSettings RecastProcessor::readSettings() const
 {
     VoiceSettings s;
     s.outRate = hostRate;
@@ -131,8 +237,8 @@ VoiceSettings SpectraProcessor::readSettings() const
     s.speed = p.speed->load();
     s.freeze = p.freeze->load() > 0.5f;
     s.loop = p.loop->load() > 0.5f;
-    s.loopStart = p.loopStart->load();
-    s.loopEnd = p.loopEnd->load();
+    s.loopStart = effLoopStart.load();   // after Loop Snap
+    s.loopEnd = effLoopEnd.load();
     s.loopFade = p.loopFade->load();
     const float bal = p.balance->load();
     s.harmGain = jmin (1.0f, 1.0f - bal);
@@ -159,7 +265,7 @@ VoiceSettings SpectraProcessor::readSettings() const
     return s;
 }
 
-void SpectraProcessor::noteOn (int note, float velocity, const Patch* a, const Patch* b, const VoiceSettings& s)
+void RecastProcessor::noteOn (int note, float velocity, const Patch* a, const Patch* b, const VoiceSettings& s)
 {
     if (a == nullptr || velocity <= 0.0f) return;
     sustained[(size_t) note] = false;
@@ -193,15 +299,62 @@ void SpectraProcessor::noteOn (int note, float velocity, const Patch* a, const P
     lastNoteSemis = note;
 }
 
-void SpectraProcessor::noteOff (int note)
+void RecastProcessor::monoNoteOn (int note, float velocity, const Patch* a, const Patch* b, const VoiceSettings& s)
 {
+    if (a == nullptr || velocity <= 0.0f) return;
+    // Last-note priority: move the note to the top of the held stack.
+    int w = 0;
+    for (int i = 0; i < numHeld; ++i) if (heldNotes[i] != note) heldNotes[w++] = heldNotes[i];
+    numHeld = w;
+    if (numHeld < 128) heldNotes[numHeld++] = note;
+    sustained[(size_t) note] = false;
+
+    if (monoVoice != nullptr && monoVoice->isActive() && ! monoVoice->isReleased() && ! monoVoice->isKilled())
+    {
+        monoVoice->legato (note);   // legato: no new attack, glides if Glide > 0
+        lastNoteSemis = note;
+        return;
+    }
+    for (auto& v : voices)
+        if (v.isActive() && ! v.isKilled()) v.kill();
+    Voice* target = nullptr;
+    for (auto& v : voices)
+        if (! v.isActive()) { target = &v; break; }
+    if (target == nullptr) target = &voices[0];
+    const double glideFrom = s.glideMs > 0.0f ? lastNoteSemis : -1.0;
+    target->start (a->model.get(), b != nullptr ? b->model.get() : nullptr, note, velocity, s,
+                   glideFrom, ++noteCounter, seedCounter++);
+    monoVoice = target;
+    lastNoteSemis = note;
+}
+
+void RecastProcessor::monoNoteOff (int note)
+{
+    int w = 0;
+    for (int i = 0; i < numHeld; ++i) if (heldNotes[i] != note) heldNotes[w++] = heldNotes[i];
+    numHeld = w;
+    if (monoVoice == nullptr || ! monoVoice->isActive() || monoVoice->getNote() != note) return;
+    if (numHeld > 0)
+    {
+        monoVoice->legato (heldNotes[numHeld - 1]);   // fall back to the previous held key
+        lastNoteSemis = heldNotes[numHeld - 1];
+    }
+    else if (sustainPedal)
+        sustained[(size_t) note] = true;
+    else
+        monoVoice->release();
+}
+
+void RecastProcessor::noteOff (int note)
+{
+    if (p.voiceMode->load() > 0.5f) { monoNoteOff (note); return; }
     if (sustainPedal) { sustained[(size_t) note] = true; return; }
     for (auto& v : voices)
         if (v.isActive() && ! v.isReleased() && v.getNote() == note)
             v.release();
 }
 
-void SpectraProcessor::processBlock (AudioBuffer<float>& buffer, MidiBuffer& midi)
+void RecastProcessor::processBlock (AudioBuffer<float>& buffer, MidiBuffer& midi)
 {
     ScopedNoDenormals noDenormals;
     const auto startTicks = Time::getHighResolutionTicks();
@@ -215,8 +368,20 @@ void SpectraProcessor::processBlock (AudioBuffer<float>& buffer, MidiBuffer& mid
     if (pa != lastA || pb != lastB)
     {
         // The old models are only guaranteed alive until this block ends: stop their voices now.
-        for (auto& v : voices) v.stop();
+        // A <-> B swap is the exception: both models are still loaded, so playing notes continue.
+        const bool swapped = pa == lastB && pb == lastA;
+        if (! swapped)
+            for (auto& v : voices) v.stop();
         lastA = pa; lastB = pb;
+    }
+
+    const bool mono = p.voiceMode->load() > 0.5f;
+    if (mono != lastMono)
+    {
+        for (auto& v : voices) if (v.isActive()) v.release();
+        numHeld = 0;
+        monoVoice = nullptr;
+        lastMono = mono;
     }
 
     VoiceSettings s = readSettings();
@@ -247,7 +412,10 @@ void SpectraProcessor::processBlock (AudioBuffer<float>& buffer, MidiBuffer& mid
         pos = t;
         const auto m = meta.getMessage();
         if (m.isNoteOn())
-            noteOn (m.getNoteNumber(), m.getFloatVelocity(), pa, pb, s);
+        {
+            if (mono) monoNoteOn (m.getNoteNumber(), m.getFloatVelocity(), pa, pb, s);
+            else      noteOn (m.getNoteNumber(), m.getFloatVelocity(), pa, pb, s);
+        }
         else if (m.isNoteOff())
             noteOff (m.getNoteNumber());
         else if (m.isPitchWheel())
@@ -261,10 +429,18 @@ void SpectraProcessor::processBlock (AudioBuffer<float>& buffer, MidiBuffer& mid
         {
             sustainPedal = false;
             for (int nn = 0; nn < 128; ++nn)
-                if (sustained[(size_t) nn]) { sustained[(size_t) nn] = false; noteOff (nn); }
+                if (sustained[(size_t) nn])
+                {
+                    sustained[(size_t) nn] = false;
+                    if (mono) { if (monoVoice != nullptr && monoVoice->isActive() && monoVoice->getNote() == nn && numHeld == 0) monoVoice->release(); }
+                    else noteOff (nn);
+                }
         }
         else if (m.isAllNotesOff())
+        {
             for (auto& v : voices) v.release();
+            numHeld = 0;
+        }
         else if (m.isAllSoundOff())
             for (auto& v : voices) v.stop();
     }
@@ -294,7 +470,7 @@ void SpectraProcessor::processBlock (AudioBuffer<float>& buffer, MidiBuffer& mid
 // original path, compressed analysis. Projects therefore reopen without the original samples.
 static constexpr int stateMagic = 0x32435053;   // "SPC2"
 
-void SpectraProcessor::getStateInformation (MemoryBlock& dest)
+void RecastProcessor::getStateInformation (MemoryBlock& dest)
 {
     auto xml = state.copyState().createXml();
     if (uiWidth.load() > 0) xml->setAttribute ("uiWidth", uiWidth.load());
@@ -317,7 +493,7 @@ void SpectraProcessor::getStateInformation (MemoryBlock& dest)
     }
 }
 
-void SpectraProcessor::setStateInformation (const void* data, int size)
+void RecastProcessor::setStateInformation (const void* data, int size)
 {
     std::unique_ptr<XmlElement> xml;
     struct SlotData { bool present = false; String name, path; MemoryBlock blob; };
@@ -349,6 +525,9 @@ void SpectraProcessor::setStateInformation (const void* data, int size)
                 slots[s].present = slots[s].path.isNotEmpty();
             }
     }
+    // Projects and presets saved before the rename (v1.0 and earlier) use the tag "SPECTRA".
+    if (xml != nullptr && xml->hasTagName ("SPECTRA"))
+        xml->setTagName (state.state.getType().toString());
     if (xml == nullptr || ! xml->hasTagName (state.state.getType()))
         return;
 
@@ -380,20 +559,21 @@ void SpectraProcessor::setStateInformation (const void* data, int size)
 }
 
 // ------------------------------------------------------------------ presets
-File SpectraProcessor::getPresetFolder()
+File RecastProcessor::getPresetFolder()
 {
-    auto dir = File::getSpecialLocation (File::userDocumentsDirectory).getChildFile ("SPECTRA").getChildFile ("Presets");
+    auto dir = File::getSpecialLocation (File::userDocumentsDirectory).getChildFile ("Claes Lanng Plugins")
+                   .getChildFile ("RECAST").getChildFile ("Presets");
     dir.createDirectory();
     return dir;
 }
 
-String SpectraProcessor::getPresetName() const
+String RecastProcessor::getPresetName() const
 {
     std::lock_guard<std::mutex> lock (errorMutex);
     return presetName;
 }
 
-bool SpectraProcessor::savePreset (const File& file)
+bool RecastProcessor::savePreset (const File& file)
 {
     {
         std::lock_guard<std::mutex> lock (errorMutex);
@@ -404,7 +584,7 @@ bool SpectraProcessor::savePreset (const File& file)
     return file.replaceWithData (mb.getData(), mb.getSize());
 }
 
-bool SpectraProcessor::loadPreset (const File& file)
+bool RecastProcessor::loadPreset (const File& file)
 {
     MemoryBlock mb;
     if (! file.loadFileAsData (mb) || mb.getSize() < 8) return false;
@@ -417,13 +597,14 @@ bool SpectraProcessor::loadPreset (const File& file)
     return true;
 }
 
-void SpectraProcessor::setParam (const char* id, float value)
+void RecastProcessor::setParam (const char* id, float value)
 {
     if (auto* prm = state.getParameter (id))
         prm->setValueNotifyingHost (prm->convertTo0to1 (value));
 }
 
-StringArray SpectraProcessor::getFactoryPresetNames()
+// Factory presets in definition order (the order of the cases in applyFactoryPreset).
+static StringArray factoryDefinitions()
 {
     return { "Init", "Faithful", "Frozen Drone", "Slow Motion x4", "Glass", "Dark Body", "Breath",
              "Morph Pad", "Pluck", "Lo-Fi Partials",
@@ -431,8 +612,20 @@ StringArray SpectraProcessor::getFactoryPresetNames()
              "Glide Lead", "Soft Keys", "Stretched Strings", "Sub Body", "Detuned Ghost", "Freeze Scan", "Morph Swell" };
 }
 
-void SpectraProcessor::applyFactoryPreset (int index)
+StringArray RecastProcessor::getFactoryPresetNames()
 {
+    // Shown and stepped through as: Init first, then alphabetical.
+    StringArray names = factoryDefinitions();
+    names.removeString ("Init");
+    names.sortNatural();
+    names.insert (0, "Init");
+    return names;
+}
+
+void RecastProcessor::applyFactoryPreset (int displayIndex)
+{
+    const String name = getFactoryPresetNames()[displayIndex];
+    const int index = factoryDefinitions().indexOf (name);
     // Every factory preset starts from the defaults, then changes a few controls.
     for (auto* prm : getParameters())
         if (auto* rp = dynamic_cast<RangedAudioParameter*> (prm))
@@ -466,7 +659,7 @@ void SpectraProcessor::applyFactoryPreset (int index)
         case 15: setParam (partials, 6.0f); setParam (balance, -1.0f); setParam (inharm, 0.1f); setParam (release, 800.0f); break;
         case 16: setParam (balance, 1.0f); setParam (noisePitch, 1.0f); setParam (formant, 3.0f); setParam (attack, 120.0f);
                  setParam (release, 900.0f); break;
-        case 17: setParam (glide, 120.0f); setParam (attack, 5.0f); setParam (release, 200.0f); setParam (velSens, 0.4f);
+        case 17: setParam (voiceMode, 1.0f); setParam (glide, 120.0f); setParam (attack, 5.0f); setParam (release, 200.0f); setParam (velSens, 0.4f);
                  setParam (partials, 96.0f); setParam (bendRange, 12.0f); break;
         case 18: setParam (decay, 900.0f); setParam (sustain, 0.3f); setParam (release, 500.0f); setParam (velSens, 0.9f);
                  setParam (transient, 0.6f); break;
@@ -482,18 +675,20 @@ void SpectraProcessor::applyFactoryPreset (int index)
         default: break;
     }
     std::lock_guard<std::mutex> lock (errorMutex);
-    presetName = getFactoryPresetNames()[index];
-    presetIndex = index;
+    presetName = name;
+    presetIndex = displayIndex;
 }
 
-Array<File> SpectraProcessor::getUserPresets()
+Array<File> RecastProcessor::getUserPresets()
 {
-    auto files = getPresetFolder().findChildFiles (File::findFiles, false, "*.spectra");
-    files.sort();
+    auto files = getPresetFolder().findChildFiles (File::findFiles, false, "*.recast;*.spectra");   // .spectra = presets saved before the rename
+    // Alphabetical, ignoring upper / lower case.
+    std::sort (files.begin(), files.end(), [] (const File& x, const File& y)
+               { return x.getFileNameWithoutExtension().compareNatural (y.getFileNameWithoutExtension()) < 0; });
     return files;
 }
 
-void SpectraProcessor::stepPreset (int delta)
+void RecastProcessor::stepPreset (int delta)
 {
     const auto factory = getFactoryPresetNames();
     const auto user = getUserPresets();
@@ -513,7 +708,7 @@ void SpectraProcessor::stepPreset (int delta)
     else loadPreset (user[idx - factory.size()]);
 }
 
-AudioProcessorEditor* SpectraProcessor::createEditor() { return new SpectraEditor (*this); }
+AudioProcessorEditor* RecastProcessor::createEditor() { return new RecastEditor (*this); }
 }
 
-juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter() { return new spectra::SpectraProcessor(); }
+juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter() { return new recast::RecastProcessor(); }

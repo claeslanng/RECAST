@@ -2,7 +2,7 @@
 #include <juce_audio_basics/juce_audio_basics.h>
 #include <vector>
 
-namespace spectra::score
+namespace recast::score
 {
 /** C++ port of common.py's Target / score(): mel (fine + coarse), energy envelope and
     linear-spectrogram dB errors, combined as 100 * 2^(-D/6). Matches librosa defaults

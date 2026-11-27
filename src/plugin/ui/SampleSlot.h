@@ -1,7 +1,7 @@
 #pragma once
 #include "../PluginProcessor.h"
 
-namespace spectra::ui
+namespace recast::ui
 {
 /** Header button for sample slot A or B: shows the sample name, opens a file chooser on click,
     accepts dropped files, right-click to clear. */
@@ -10,7 +10,7 @@ class SampleSlot : public juce::Component,
                    public juce::SettableTooltipClient
 {
 public:
-    SampleSlot (SpectraProcessor&, int slot);
+    SampleSlot (RecastProcessor&, int slot);
 
     void paint (juce::Graphics&) override;
     void mouseUp (const juce::MouseEvent&) override;
@@ -29,7 +29,7 @@ public:
     static bool isAudioFile (const juce::String&);
 
 private:
-    SpectraProcessor& proc;
+    RecastProcessor& proc;
     const int slot;
     std::unique_ptr<juce::FileChooser> chooser;
     juce::String shownName, shownNote;

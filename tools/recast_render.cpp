@@ -1,6 +1,6 @@
-// spectra_render: analyse audio files with the SPECTRA engine and resynthesise them.
+// recast_render: analyse audio files with the RECAST engine and resynthesise them.
 //
-//   spectra_render [options] <file or folder> ...
+//   recast_render [options] <file or folder> ...
 //     --out <dir>        output folder (default: renders)
 //     --mode engine|proto  engine = the plugin's real synth (default); proto = C++ port of the Python prototype
 //     --semis 0,-12,12   transpositions to render (default 0)
@@ -17,7 +17,7 @@
 #include <iomanip>
 
 using namespace juce;
-using namespace spectra;
+using namespace recast;
 
 static bool writeWav (const File& f, const AudioBuffer<float>& b, double sr)
 {
@@ -119,7 +119,7 @@ int main (int argc, char** argv)
     }
     if (inputs.isEmpty())
     {
-        std::cerr << "usage: spectra_render [--out dir] [--mode engine|proto] [--semis 0,-12,12] [--score] [--layers] [--nowav] <files or folders>\n";
+        std::cerr << "usage: recast_render [--out dir] [--mode engine|proto] [--semis 0,-12,12] [--score] [--layers] [--nowav] <files or folders>\n";
         return 1;
     }
     inputs.sort();
@@ -163,8 +163,8 @@ int main (int argc, char** argv)
             for (int c = 0; c < model->numChannels; ++c)
             {
                 const float* x = y.getReadPointer (c);
-                const auto ola = spectra::detail::olaSines (spectra::detail::findPeaks (x, n, sr, model->N, 256), n, sr, model->N);
-                const auto osc = spectra::detail::renderSinesOriginal (*model, model->ch[c], n);
+                const auto ola = recast::detail::olaSines (recast::detail::findPeaks (x, n, sr, model->N, 256), n, sr, model->N);
+                const auto osc = recast::detail::renderSinesOriginal (*model, model->ch[c], n);
                 std::cout << name << " ch" << c << " (ola/osc residual dB):";
                 const int seg = (int) (sr / 4);
                 for (int s0 = 0; s0 + seg <= n; s0 += seg)
@@ -188,7 +188,7 @@ int main (int argc, char** argv)
             if (mode == "proto")
             {
                 if (st != 0.0) continue;   // the prototype can't transpose
-                out = proto::spectra (y, sr, model->f0);
+                out = proto::recast (y, sr, model->f0);
             }
             else if (mode == "hybrid")
             {

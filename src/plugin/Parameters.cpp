@@ -1,6 +1,6 @@
 #include "Parameters.h"
 
-namespace spectra::param
+namespace recast::param
 {
 using namespace juce;
 using APF = AudioParameterFloat;
@@ -53,6 +53,8 @@ AudioProcessorValueTreeState::ParameterLayout createLayout()
     l.add (std::make_unique<APF> (pid (loopFade), "Loop Crossfade", NormalisableRange<float> (0.0f, 1.0f), 0.3f,
                                   AudioParameterFloatAttributes().withStringFromValueFunction ([] (float v, int) { return String (roundToInt (v * 100)) + " %"; })));
 
+    l.add (std::make_unique<APB> (pid (loopSnap), "Loop Snap", true));
+
     // ---- Tone
     l.add (std::make_unique<APF> (pid (balance), "Harmonic/Noise", NormalisableRange<float> (-1.0f, 1.0f), 0.0f,
                                   AudioParameterFloatAttributes().withStringFromValueFunction ([] (float v, int)
@@ -101,8 +103,9 @@ AudioProcessorValueTreeState::ParameterLayout createLayout()
                                   AudioParameterIntAttributes().withStringFromValueFunction ([] (int v, int) { return v == 0 ? String ("Auto") : noteName (v); })));
     l.add (std::make_unique<APF> (pid (glide), "Glide", skewed (0.0f, 2000.0f, 150.0f), 0.0f, withLabel ("ms", 0)));
     l.add (std::make_unique<APF> (pid (bendRange), "Bend Range", NormalisableRange<float> (0.0f, 24.0f, 1.0f), 2.0f, withLabel ("st", 0)));
-    l.add (std::make_unique<APC> (pid (quality), "Quality", StringArray { "Eco (64)", "Normal (128)", "High (256)", "Ultra (512)" }, 2));
+    l.add (std::make_unique<APC> (pid (quality), "Quality", StringArray { "Eco", "Normal", "High", "Ultra" }, 2));
     l.add (std::make_unique<APF> (pid (gain), "Output", NormalisableRange<float> (-36.0f, 12.0f), 0.0f, withLabel ("dB", 1)));
+    l.add (std::make_unique<APC> (pid (voiceMode), "Voice Mode", StringArray { "Poly", "Mono" }, 0));
     return l;
 }
 
@@ -110,13 +113,13 @@ Refs::Refs (AudioProcessorValueTreeState& s)
 {
     auto p = [&] (const char* id) { auto* r = s.getRawParameterValue (id); jassert (r != nullptr); return r; };
     posStart = p (param::posStart); speed = p (param::speed); freeze = p (param::freeze); loop = p (param::loop);
-    loopStart = p (param::loopStart); loopEnd = p (param::loopEnd); loopFade = p (param::loopFade);
+    loopStart = p (param::loopStart); loopEnd = p (param::loopEnd); loopFade = p (param::loopFade); loopSnap = p (param::loopSnap);
     balance = p (param::balance); partials = p (param::partials); inharm = p (param::inharm);
     formant = p (param::formant); formantKeep = p (param::formantKeep); blur = p (param::blur);
     noisePitch = p (param::noisePitch); morph = p (param::morph); rootB = p (param::rootB); tuneB = p (param::tuneB);
     attack = p (param::attack); decay = p (param::decay); sustain = p (param::sustain); release = p (param::release);
     velSens = p (param::velSens); transient = p (param::transient);
     root = p (param::root); glide = p (param::glide); bendRange = p (param::bendRange);
-    quality = p (param::quality); gain = p (param::gain);
+    quality = p (param::quality); gain = p (param::gain); voiceMode = p (param::voiceMode);
 }
 }

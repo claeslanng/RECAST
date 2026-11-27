@@ -4,7 +4,7 @@
 #include <map>
 #include <algorithm>
 
-namespace spectra::score
+namespace recast::score
 {
 namespace
 {

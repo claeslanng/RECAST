@@ -3,7 +3,7 @@
 #include <algorithm>
 #include <cmath>
 
-namespace spectra
+namespace recast
 {
 double hzToMidi (double hz)   { return 69.0 + 12.0 * std::log2 (hz / 440.0); }
 double midiToHz (double midi) { return 440.0 * std::pow (2.0, (midi - 69.0) / 12.0); }

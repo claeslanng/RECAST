@@ -1,11 +1,11 @@
 #include "BalanceView.h"
 #include "LookAndFeel.h"
 
-namespace spectra::ui
+namespace recast::ui
 {
 using namespace juce;
 
-BalanceView::BalanceView (SpectraProcessor& p) : proc (p) {}
+BalanceView::BalanceView (RecastProcessor& p) : proc (p) {}
 
 /** Fills harm[] / noise[] with powers per bar at one time (or averaged over the sound if t < 0). */
 void BalanceView::compute (const Model& m, double t)
@@ -74,7 +74,7 @@ void BalanceView::compute (const Model& m, double t)
 
 void BalanceView::refresh()
 {
-    auto pt = proc.getPatch (0);
+    auto pt = proc.getPatch (focus);
     if (pt == nullptr)
     {
         for (int k = 0; k < numBars; ++k) shownH[k] = shownN[k] = 0.0f;
@@ -85,15 +85,18 @@ void BalanceView::refresh()
     // Newest sounding voice, if any.
     double t = -1.0;
     for (auto& vt : proc.voiceTimes) t = jmax (t, (double) vt.load (std::memory_order_relaxed));
+    if (t >= 0.0 && focus == 1)
+        if (auto ptA = proc.getPatch (0))   // voice time is in sample A: map it onto B's length
+            t = t / std::max (1e-6, ptA->model->lengthSeconds()) * m.lengthSeconds();
     if (t >= 0.0) compute (m, t);
     else
     {
-        if (avgGen != proc.getPatchGeneration (0))
+        if (avgGen != proc.getPatchGeneration (focus) * 2 + (uint64_t) focus)
         {
             compute (m, -1.0);
             std::copy (std::begin (harm), std::end (harm), std::begin (avgH));
             std::copy (std::begin (noise), std::end (noise), std::begin (avgN));
-            avgGen = proc.getPatchGeneration (0);
+            avgGen = proc.getPatchGeneration (focus) * 2 + (uint64_t) focus;
         }
         std::copy (std::begin (avgH), std::end (avgH), std::begin (harm));
         std::copy (std::begin (avgN), std::end (avgN), std::begin (noise));

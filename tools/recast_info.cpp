@@ -1,4 +1,4 @@
-// spectra_info <file-or-folder>...  : prints detected pitch for each audio file.
+// recast_info <file-or-folder>...  : prints detected pitch for each audio file.
 #include <juce_audio_formats/juce_audio_formats.h>
 #include "engine/Pitch.h"
 #include <iostream>
@@ -24,10 +24,10 @@ int main (int argc, char** argv)
         if (! r) { std::cout << f.getFileName() << ": unreadable\n"; continue; }
         AudioBuffer<float> b ((int) r->numChannels, (int) r->lengthInSamples);
         r->read (&b, 0, b.getNumSamples(), 0, true, true);
-        const int ch = spectra::louderChannel (b.getArrayOfReadPointers(), b.getNumChannels(), b.getNumSamples());
-        auto res = spectra::detectPitch (b.getReadPointer (ch), b.getNumSamples(), r->sampleRate);
+        const int ch = recast::louderChannel (b.getArrayOfReadPointers(), b.getNumChannels(), b.getNumSamples());
+        auto res = recast::detectPitch (b.getReadPointer (ch), b.getNumSamples(), r->sampleRate);
         std::cout << f.getFileName().paddedRight (' ', 22) << (res.pitched ? "pitched  " : "UNPITCHED ")
-                  << String (res.f0, 2) << " Hz  midi " << String (spectra::hzToMidi (res.f0), 2)
+                  << String (res.f0, 2) << " Hz  midi " << String (recast::hzToMidi (res.f0), 2)
                   << "  voiced " << res.voicedFrames << "/" << res.activeFrames
                   << "  " << r->numChannels << "ch " << r->sampleRate << " Hz " << r->bitsPerSample << "bit\n";
 

@@ -1,7 +1,7 @@
 #pragma once
 #include <juce_audio_processors/juce_audio_processors.h>
 
-namespace spectra::param
+namespace recast::param
 {
 // Parameter IDs. Never rename these: hosts store automation by ID.
 // Playback
@@ -12,6 +12,7 @@ inline constexpr auto loop       = "loop";
 inline constexpr auto loopStart  = "loopStart";
 inline constexpr auto loopEnd    = "loopEnd";
 inline constexpr auto loopFade   = "loopFade";
+inline constexpr auto loopSnap   = "loopSnap";
 // Tone
 inline constexpr auto balance    = "balance";
 inline constexpr auto partials   = "partials";
@@ -37,6 +38,7 @@ inline constexpr auto glide      = "glide";
 inline constexpr auto bendRange  = "bendRange";
 inline constexpr auto quality    = "quality";
 inline constexpr auto gain       = "gain";
+inline constexpr auto voiceMode  = "voiceMode";
 
 /** Max partials per voice and channel for each Quality setting. */
 inline constexpr int qualityPartials[] = { 64, 128, 256, 512 };
@@ -47,9 +49,9 @@ juce::AudioProcessorValueTreeState::ParameterLayout createLayout();
 struct Refs
 {
     explicit Refs (juce::AudioProcessorValueTreeState&);
-    std::atomic<float> *posStart, *speed, *freeze, *loop, *loopStart, *loopEnd, *loopFade,
+    std::atomic<float> *posStart, *speed, *freeze, *loop, *loopStart, *loopEnd, *loopFade, *loopSnap,
                        *balance, *partials, *inharm, *formant, *formantKeep, *blur, *noisePitch,
                        *morph, *rootB, *tuneB, *attack, *decay, *sustain, *release, *velSens, *transient,
-                       *root, *glide, *bendRange, *quality, *gain;
+                       *root, *glide, *bendRange, *quality, *gain, *voiceMode;
 };
 }

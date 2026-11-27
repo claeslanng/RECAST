@@ -1,4 +1,4 @@
-// spectra_demo <A.wav> [B.wav] [--out dir]
+// recast_demo <A.wav> [B.wav] [--out dir]
 // Renders the milestone-5 features (stretch, freeze, loop, formant, morph) through the real voice
 // engine and prints simple numeric checks: length, click detector, spectral centroid.
 #include <juce_audio_formats/juce_audio_formats.h>
@@ -8,7 +8,7 @@
 #include <iostream>
 
 using namespace juce;
-using namespace spectra;
+using namespace recast;
 
 static void writeWav (const File& f, const AudioBuffer<float>& b, double sr)
 {
@@ -102,7 +102,7 @@ int main (int argc, char** argv)
         if (a == "--out" && i + 1 < argc) outDir = File::getCurrentWorkingDirectory().getChildFile (String::fromUTF8 (argv[++i]));
         else in.add (File::getCurrentWorkingDirectory().getChildFile (a));
     }
-    if (in.isEmpty()) { std::cerr << "usage: spectra_demo <A.wav> [B.wav] [--out dir]\n"; return 1; }
+    if (in.isEmpty()) { std::cerr << "usage: recast_demo <A.wav> [B.wav] [--out dir]\n"; return 1; }
     outDir.createDirectory();
     double sr = 44100, srB = 44100;
     auto A = load (in[0], sr);

@@ -4,7 +4,7 @@
 #include <cmath>
 #include <random>
 
-namespace spectra::proto
+namespace recast::proto
 {
 namespace
 {
@@ -92,7 +92,7 @@ std::vector<float> noiseChannel (const std::vector<float>& r, uint32_t seed)
     return out;
 }
 
-juce::AudioBuffer<float> spectra (const juce::AudioBuffer<float>& y, double sr, double f0)
+juce::AudioBuffer<float> recast (const juce::AudioBuffer<float>& y, double sr, double f0)
 {
     const int n = y.getNumSamples();
     juce::AudioBuffer<float> out (y.getNumChannels(), n);

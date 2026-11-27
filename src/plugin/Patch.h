@@ -4,7 +4,7 @@
 #include "engine/Pitch.h"
 #include <memory>
 
-namespace spectra
+namespace recast
 {
 /** One loaded sound (slot A or B): its analysis model plus where it came from.
     Immutable once published to the audio thread. */

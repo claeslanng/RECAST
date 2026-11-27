@@ -1,7 +1,7 @@
 #pragma once
 #include <vector>
 
-namespace spectra
+namespace recast
 {
 struct PitchResult
 {

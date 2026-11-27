@@ -5,7 +5,7 @@
 #include <cmath>
 #include <algorithm>
 
-namespace spectra
+namespace recast
 {
 /** Analysis result for one audio channel.
 

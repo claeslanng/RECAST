@@ -2,7 +2,7 @@
 #include <juce_core/juce_core.h>
 #include <emmintrin.h>
 
-namespace spectra
+namespace recast
 {
 static inline float hsum (__m128 v) noexcept
 {

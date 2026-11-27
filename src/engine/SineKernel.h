@@ -1,6 +1,6 @@
 #pragma once
 
-namespace spectra
+namespace recast
 {
 /** Inner oscillator loop: for k < K (multiple of 8) and n < num:
         amp[k] += damp[k];  out[n] += amp[k] * re[k];  (re, im)[k] *= (cr, ci)[k]

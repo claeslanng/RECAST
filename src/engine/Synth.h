@@ -6,7 +6,7 @@
 #include <memory>
 #include <cstdint>
 
-namespace spectra
+namespace recast
 {
 /** Everything a voice needs from the parameters, sampled once per audio block. */
 struct VoiceSettings
@@ -174,6 +174,8 @@ public:
     void start (const Model* a, const Model* b, int note, float velocity, const VoiceSettings&,
                 double glideFromSemis, uint64_t order, uint32_t seed);
     void release() noexcept;
+    /** Mono / legato: move this voice to another note without restarting it (glides if Glide > 0). */
+    void legato (int newNote) noexcept { note = newNote; targetSemis = newNote; }
     void kill() noexcept;          // fast 5 ms fade, used for voice stealing
     void stop() noexcept { active = false; }   // immediate (e.g. when the model is replaced)
     bool isActive() const noexcept { return active; }

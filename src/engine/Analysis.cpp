@@ -13,7 +13,7 @@
 #include <cmath>
 #include <numeric>
 
-namespace spectra
+namespace recast
 {
 namespace
 {
@@ -223,7 +223,7 @@ std::unique_ptr<Model> analyse (const float* const* channels, int numChannels, i
                                 const AnalysisOptions& opt, const std::atomic<bool>* cancel)
 {
     using namespace detail;
-    static const bool profile = juce::SystemStats::getEnvironmentVariable ("SPECTRA_PROFILE", {}).isNotEmpty();
+    static const bool profile = juce::SystemStats::getEnvironmentVariable ("RECAST_PROFILE", {}).isNotEmpty();
     double profT = juce::Time::getMillisecondCounterHiRes();
     #define PROF(label) if (profile) { const double nowT = juce::Time::getMillisecondCounterHiRes(); std::fprintf (stderr, "  [%s %.0f ms]", label, nowT - profT); profT = nowT; }
     auto m = std::make_unique<Model>();

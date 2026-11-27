@@ -4,7 +4,7 @@
 #include <memory>
 #include <vector>
 
-namespace spectra
+namespace recast
 {
 struct AnalysisOptions
 {

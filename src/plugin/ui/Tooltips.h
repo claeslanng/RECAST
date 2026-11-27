@@ -2,7 +2,7 @@
 #include <juce_core/juce_core.h>
 #include "../Parameters.h"
 
-namespace spectra::ui
+namespace recast::ui
 {
 /** Hover help for every parameter: what it does, then a practical tip. */
 inline juce::String tooltipFor (const juce::String& id)
@@ -21,7 +21,7 @@ inline juce::String tooltipFor (const juce::String& id)
         { loopStart,   "Loop Start: where the loop begins (share of the sample length).\nTip: right-click the partial map to set loop points by ear." },
         { loopEnd,     "Loop End: where the loop jumps back to Loop Start.\nTip: pick a steady part of the sound for the smoothest loops." },
         { loopFade,    "Loop X-Fade: crossfade length before the loop end, as a share of the loop. Partials glide into their partners, so there are no clicks.\nTip: 30-50 % works for most sounds; 0 % gives rhythmic, glitchy loops." },
-        { balance,     "Harmonic / Noise: left plays only the sine partials, centre both layers, right only the noise layer.\nTip: go left for clean tones, right for breath and air." },
+        { balance,     "Balance (harmonic / noise): left plays only the sine partials, centre both layers, right only the noise layer.\nTip: go left for clean tones, right for breath and air." },
         { transient,   "Transient: level of the original attack (the first 30 ms of the sample).\nTip: lower it for softer, bowed-sounding notes; keep it up for plucks and hits." },
         { attack,      "Attack: time to fade in after a key is pressed." },
         { decay,       "Decay: time to fall from full level to the Sustain level." },

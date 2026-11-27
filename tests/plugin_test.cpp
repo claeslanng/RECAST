@@ -1,5 +1,5 @@
-// spectra_plugintest <sample> [out.wav]
-// Drives the real SpectraProcessor like a host would: loads a sample, waits for the analysis,
+// recast_plugintest <sample> [out.wav]
+// Drives the real RecastProcessor like a host would: loads a sample, waits for the analysis,
 // then plays chords, a melody with glide, pitch bend, sustain pedal and > 16 notes (stealing).
 // Checks that audio comes out, stays finite and that state save/restore round-trips.
 #include <juce_audio_formats/juce_audio_formats.h>
@@ -18,13 +18,13 @@ static void check (bool ok, const String& what)
 int main (int argc, char** argv)
 {
     ScopedJuceInitialiser_GUI init;
-    if (argc < 2) { std::cerr << "usage: spectra_plugintest <sample> [out.wav]\n"; return 1; }
+    if (argc < 2) { std::cerr << "usage: recast_plugintest <sample> [out.wav]\n"; return 1; }
     const File sample = File::getCurrentWorkingDirectory().getChildFile (String::fromUTF8 (argv[1]));
     const File out = argc > 2 ? File::getCurrentWorkingDirectory().getChildFile (String::fromUTF8 (argv[2])) : File();
 
     const double rate = 48000.0;
     const int block = 480;
-    auto proc = std::make_unique<spectra::SpectraProcessor>();
+    auto proc = std::make_unique<recast::RecastProcessor>();
     proc->setPlayConfigDetails (0, 2, rate, block);
     proc->prepareToPlay (rate, block);
     proc->loadSample (0, sample);
@@ -89,7 +89,7 @@ int main (int argc, char** argv)
     }
     check (finite, "output is finite");
     check (peak > 0.01f, "sound comes out (peak " + String (peak, 3) + ")");
-    check (maxVoices <= spectra::SpectraProcessor::voicePool, "voice count bounded (max " + String (maxVoices) + " incl. fading)");
+    check (maxVoices <= recast::RecastProcessor::voicePool, "voice count bounded (max " + String (maxVoices) + " incl. fading)");
     check (rendered.getRMSLevel (0, (int) (6.8 * rate), (int) (0.15 * rate)) < 1e-4f, "silent after all notes released");
     std::cout << "  CPU load (smoothed) " << String (proc->cpuLoad.load() * 100.0f, 1) << " %\n";
 
@@ -98,7 +98,7 @@ int main (int argc, char** argv)
     MemoryBlock st;
     proc->getStateInformation (st);
     std::cout << "  project state size " << String (st.getSize() / 1024.0, 0) << " KB" << std::endl;
-    auto proc2 = std::make_unique<spectra::SpectraProcessor>();
+    auto proc2 = std::make_unique<recast::RecastProcessor>();
     proc2->setPlayConfigDetails (0, 2, rate, block);
     proc2->prepareToPlay (rate, block);
     proc2->setStateInformation (st.getData(), (int) st.getSize());
@@ -109,23 +109,92 @@ int main (int argc, char** argv)
                "restored model matches (slots, pitch)");
 
     // Presets: factory preset changes parameters, user preset file round-trips.
-    proc2->applyFactoryPreset (2);   // Frozen Drone
-    check (proc2->state.getRawParameterValue (spectra::param::freeze)->load() > 0.5f && proc2->getPresetName() == "Frozen Drone",
+    proc2->applyFactoryPreset (recast::RecastProcessor::getFactoryPresetNames().indexOf ("Frozen Drone"));
+    check (proc2->state.getRawParameterValue (recast::param::freeze)->load() > 0.5f && proc2->getPresetName() == "Frozen Drone",
            "factory preset applies");
     proc2->applyFactoryPreset (0);
     proc2->stepPreset (+1);
-    check (proc2->getPresetName() == "Faithful", "next-preset arrow goes Init -> Faithful");
+    check (proc2->getPresetName() == "Bell Tower", "next-preset arrow goes Init -> Bell Tower (A-Z after Init)");
     proc2->stepPreset (-1);
     check (proc2->getPresetName() == "Init", "previous-preset arrow goes back to Init");
-    check (spectra::SpectraProcessor::getFactoryPresetNames().size() == 24, "24 factory presets");
-    proc2->applyFactoryPreset (2);   // Frozen Drone again for the file test
-    const File presetFile = File::getSpecialLocation (File::tempDirectory).getChildFile ("spectra_test.spectra");
+    check (recast::RecastProcessor::getFactoryPresetNames().size() == 24, "24 factory presets");
+    {
+        const auto names = recast::RecastProcessor::getFactoryPresetNames();
+        bool sorted = names[0] == "Init";
+        for (int i = 2; i < names.size(); ++i) sorted = sorted && names[i - 1].compareNatural (names[i]) <= 0;
+        check (sorted, "factory presets listed Init first, then alphabetically");
+    }
+    proc2->applyFactoryPreset (recast::RecastProcessor::getFactoryPresetNames().indexOf ("Frozen Drone"));
+    // ---- Mono mode: two overlapping notes use one voice (legato), release returns to the first.
+    {
+        auto run = [&] (recast::RecastProcessor& pr, std::initializer_list<std::pair<int, bool>> evs)
+        {
+            AudioBuffer<float> b (2, block);
+            for (auto [note, on] : evs)
+            {
+                MidiBuffer mb;
+                mb.addEvent (on ? MidiMessage::noteOn (1, note, 0.8f) : MidiMessage::noteOff (1, note), 0);
+                b.clear(); pr.processBlock (b, mb);
+                for (int i = 0; i < 4; ++i) { MidiBuffer e; b.clear(); pr.processBlock (b, e); }
+            }
+            int n = 0;
+            for (auto& t : pr.voiceTimes) n += t.load() >= 0.0f ? 1 : 0;
+            return n;
+        };
+        auto* vm = proc2->state.getParameter (recast::param::voiceMode);
+        vm->setValueNotifyingHost (1.0f);
+        { AudioBuffer<float> b (2, block); MidiBuffer e; proc2->processBlock (b, e); }
+        const int voicesMono = run (*proc2, { { 60, true }, { 64, true } });
+        check (voicesMono == 1, "mono: two held keys play one voice (" + String (voicesMono) + ")");
+        run (*proc2, { { 64, false }, { 60, false } });
+        vm->setValueNotifyingHost (0.0f);
+        { AudioBuffer<float> b (2, block); MidiBuffer e; for (int i = 0; i < 100; ++i) { b.clear(); proc2->processBlock (b, e); } }
+        const int voicesPoly = run (*proc2, { { 60, true }, { 64, true } });
+        check (voicesPoly == 2, "poly: two held keys play two voices (" + String (voicesPoly) + ")");
+        run (*proc2, { { 60, false }, { 64, false } });
+    }
+
+    // ---- A/B swap and back, find loop, undo / redo
+    {
+        proc2->loadSample (1, sample);
+        while (proc2->isLoading (1)) Thread::sleep (20);
+        const auto a0 = proc2->getPatch (0), b0 = proc2->getPatch (1);
+        proc2->swapSlots();
+        check (proc2->getPatch (0) == b0 && proc2->getPatch (1) == a0, "A/B swap");
+        proc2->swapSlots();
+        check (proc2->getPatch (0) == a0 && proc2->getPatch (1) == b0, "A/B swap back");
+
+        {
+            recast::LoopFinder lf (*proc2->getPatch (0)->model);
+            const auto best = lf.findBest();
+            std::cout << "  finder: sustain " << String (lf.sustainStart() * 100, 1) << "-" << String (lf.sustainEnd() * 100, 1)
+                      << " %, best " << String (best.start * 100, 1) << "-" << String (best.end * 100, 1) << " %, frames "
+                      << proc2->getPatch (0)->model->ch[0].numFrames << std::endl;
+        }
+        proc2->recordUndoPoint (true);
+        proc2->state.getParameter (recast::param::loop)->setValueNotifyingHost (0.0f);
+        proc2->recordUndoPoint (true);
+        check (proc2->findLoop() && proc2->state.getRawParameterValue (recast::param::loop)->load() > 0.5f, "FIND turns loop on with found points ("
+               + String (proc2->state.getRawParameterValue (recast::param::loopStart)->load() * 100, 1) + "-"
+               + String (proc2->state.getRawParameterValue (recast::param::loopEnd)->load() * 100, 1) + " %)");
+        proc2->recordUndoPoint (true);
+        proc2->undo();
+        check (proc2->state.getRawParameterValue (recast::param::loop)->load() < 0.5f, "undo reverts the found loop");
+        proc2->redo();
+        check (proc2->state.getRawParameterValue (recast::param::loop)->load() > 0.5f, "redo restores it");
+        proc2->clearSlot (1);
+        proc2->recordUndoPoint (true);
+        proc2->undo();
+        check (proc2->getPatch (1) == b0, "undo brings back a cleared sample");
+    }
+
+    const File presetFile = File::getSpecialLocation (File::tempDirectory).getChildFile ("recast_test.recast");
     check (proc2->savePreset (presetFile), "preset saves");
-    auto proc3 = std::make_unique<spectra::SpectraProcessor>();
+    auto proc3 = std::make_unique<recast::RecastProcessor>();
     proc3->setPlayConfigDetails (0, 2, rate, block);
     proc3->prepareToPlay (rate, block);
     check (proc3->loadPreset (presetFile) && proc3->getPatch (0) != nullptr
-           && proc3->state.getRawParameterValue (spectra::param::freeze)->load() > 0.5f, "preset loads sample and settings");
+           && proc3->state.getRawParameterValue (recast::param::freeze)->load() > 0.5f, "preset loads sample and settings");
     presetFile.deleteFile();
     proc3.reset();
 

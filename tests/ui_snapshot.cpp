@@ -1,4 +1,4 @@
-// spectra_snapshot <sampleA> [sampleB] <out.png> [scale]
+// recast_snapshot <sampleA> [sampleB] <out.png> [scale]
 // Opens the real editor offscreen with samples loaded and a few notes held, then saves a PNG.
 #include "plugin/PluginProcessor.h"
 #include "plugin/PluginEditor.h"
@@ -9,18 +9,26 @@ using namespace juce;
 int main (int argc, char** argv)
 {
     ScopedJuceInitialiser_GUI init;
-    if (argc < 3) { std::cerr << "usage: spectra_snapshot <sampleA> [sampleB] <out.png> [scale]\n"; return 1; }
+    if (argc < 3) { std::cerr << "usage: recast_snapshot <sampleA> [sampleB] <out.png> [scale]\n"; return 1; }
     const auto cwd = File::getCurrentWorkingDirectory();
     StringArray args;
     for (int i = 1; i < argc; ++i) args.add (String::fromUTF8 (argv[i]));
     float scale = 1.0f;
     const bool showAbout = args.contains ("--about");
     args.removeString ("--about");
+    int skin = -1;
+    if (const int si = args.indexOf ("--skin"); si >= 0 && si + 1 < args.size())
+    {
+        skin = args[si + 1].getIntValue();
+        args.removeRange (si, 2);
+    }
+    const bool mono = args.contains ("--mono");
+    args.removeString ("--mono");
     if (args[args.size() - 1].containsOnly ("0123456789.")) { scale = args[args.size() - 1].getFloatValue(); args.remove (args.size() - 1); }
     const File out = cwd.getChildFile (args[args.size() - 1]);
     args.remove (args.size() - 1);
 
-    spectra::SpectraProcessor proc;
+    recast::RecastProcessor proc;
     proc.setPlayConfigDetails (0, 2, 48000.0, 512);
     proc.prepareToPlay (48000.0, 512);
     for (int s = 0; s < args.size(); ++s) proc.loadSample (s, cwd.getChildFile (args[s]));
@@ -29,8 +37,8 @@ int main (int argc, char** argv)
 
     // Some settings so overlays show: loop on, morph 38 %.
     auto set = [&] (const char* id, float v) { auto* p = proc.state.getParameter (id); p->setValueNotifyingHost (p->convertTo0to1 (v)); };
-    set (spectra::param::loop, 1.0f);
-    set (spectra::param::morph, 0.38f);
+    set (recast::param::loop, 1.0f);
+    set (recast::param::morph, 0.38f);
 
     // Hold a chord for ~0.6 s so playheads and the balance view are live.
     AudioBuffer<float> buf (2, 512);
@@ -50,9 +58,12 @@ int main (int argc, char** argv)
     proc.keyboardState.noteOn (1, 64, 0.8f);
     proc.keyboardState.noteOn (1, 67, 0.8f);
 
+    recast::ui::Skins::loadSaved();
+    if (skin >= 0) recast::ui::Skins::apply (skin, false);   // screenshot only: don't change the saved choice
+    if (mono) proc.state.getParameter (recast::param::voiceMode)->setValueNotifyingHost (1.0f);
     std::unique_ptr<AudioProcessorEditor> ed (proc.createEditor());
-    ed->setSize (roundToInt (spectra::EditorContent::designW * 0.92f), roundToInt (spectra::EditorContent::designH * 0.92f));
-    if (showAbout) if (auto* se = dynamic_cast<spectra::SpectraEditor*> (ed.get())) se->showAbout();
+    ed->setSize (roundToInt (recast::EditorContent::designW * 0.92f), roundToInt (recast::EditorContent::designH * 0.92f));
+    if (showAbout) if (auto* se = dynamic_cast<recast::RecastEditor*> (ed.get())) se->showAbout();
     for (int i = 0; i < 12; ++i)   // let the timers run (refresh, smoothing)
     {
         MessageManager::getInstance()->runDispatchLoopUntil (40);

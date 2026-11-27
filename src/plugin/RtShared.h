@@ -5,7 +5,7 @@
 #include <vector>
 #include <cstdint>
 
-namespace spectra
+namespace recast
 {
 /** Hands immutable objects from background/message threads to the audio thread
     without locks or deallocation on the audio thread.

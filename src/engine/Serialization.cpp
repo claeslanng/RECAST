@@ -2,7 +2,7 @@
 #include <cmath>
 #include <algorithm>
 
-namespace spectra
+namespace recast
 {
 namespace
 {

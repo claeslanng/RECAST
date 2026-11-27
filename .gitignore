@@ -4,3 +4,4 @@ renders/
 tools/pluginval/
 *.log
 .vs/
+Presets/

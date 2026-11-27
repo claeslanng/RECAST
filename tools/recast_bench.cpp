@@ -1,4 +1,4 @@
-// spectra_bench <file> [--rate 48000] [--block 256] [--voices 16] [--seconds 4] [--wav out.wav]
+// recast_bench <file> [--rate 48000] [--block 256] [--voices 16] [--seconds 4] [--wav out.wav]
 // Plays a polyphonic chord through the real-time voice engine and reports CPU use per Quality setting.
 #include <juce_audio_formats/juce_audio_formats.h>
 #include "engine/Analysis.h"
@@ -7,7 +7,7 @@
 #include <iostream>
 
 using namespace juce;
-using namespace spectra;
+using namespace recast;
 
 int main (int argc, char** argv)
 {
@@ -34,7 +34,7 @@ int main (int argc, char** argv)
     AudioFormatManager fm;
     fm.registerBasicFormats();
     std::unique_ptr<AudioFormatReader> r (fm.createReaderFor (input));
-    if (! r) { std::cerr << "usage: spectra_bench <file> [--rate 48000] [--block 256] [--voices 16] [--seconds 4] [--wav out.wav]\n"; return 1; }
+    if (! r) { std::cerr << "usage: recast_bench <file> [--rate 48000] [--block 256] [--voices 16] [--seconds 4] [--wav out.wav]\n"; return 1; }
     AudioBuffer<float> y ((int) r->numChannels, (int) r->lengthInSamples);
     r->read (&y, 0, y.getNumSamples(), 0, true, true);
     auto model = analyse (y.getArrayOfReadPointers(), jmin (2, y.getNumChannels()), y.getNumSamples(), r->sampleRate);

@@ -1,11 +1,11 @@
 #include "SampleSlot.h"
 #include "LookAndFeel.h"
 
-namespace spectra::ui
+namespace recast::ui
 {
 using namespace juce;
 
-SampleSlot::SampleSlot (SpectraProcessor& p, int s) : proc (p), slot (s)
+SampleSlot::SampleSlot (RecastProcessor& p, int s) : proc (p), slot (s)
 {
     setMouseCursor (MouseCursor::PointingHandCursor);
     setTooltip (slot == 0 ? "Sample A, the main sound: click to browse, or drop a WAV / AIFF / FLAC here. The note on the right is the detected root (change it with Root).\nRight-click to clear or to find the original file."
@@ -61,16 +61,16 @@ void SampleSlot::paint (Graphics& g)
     if (shownLoading)              label << "Analysing...";
     else if (shownName.isEmpty())  label << (slot == 0 ? "Load sample" : "Load morph target");
     else                           label << shownName;
-    g.setColour (filled ? colours::bg : (shownName.isEmpty() && ! shownLoading ? colours::textDim : colours::text));
+    g.setColour (filled ? colours::onAccent : (shownName.isEmpty() && ! shownLoading ? colours::textDim : colours::text));
     g.setFont (FontOptions (jlimit (12.0f, 17.0f, getHeight() * 0.36f), filled ? Font::bold : Font::plain));
     auto textArea = getLocalBounds().reduced (12, 2);
     if (shownNote.isNotEmpty() && ! shownLoading)
     {
         g.setFont (FontOptions (jlimit (10.0f, 14.0f, getHeight() * 0.28f)));
-        g.setColour ((filled ? colours::bg : colours::teal).withAlpha (0.85f));
+        g.setColour ((filled ? colours::onAccent : colours::teal).withAlpha (0.85f));
         g.drawText (shownNote, textArea.removeFromRight (36), Justification::centredRight);
         g.setFont (FontOptions (jlimit (12.0f, 17.0f, getHeight() * 0.36f), filled ? Font::bold : Font::plain));
-        g.setColour (filled ? colours::bg : colours::text);
+        g.setColour (filled ? colours::onAccent : colours::text);
     }
     g.drawFittedText (label, textArea, Justification::centred, 1);
 }

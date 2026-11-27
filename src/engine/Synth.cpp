@@ -5,7 +5,7 @@
 #include <algorithm>
 #include <cmath>
 
-namespace spectra
+namespace recast
 {
 namespace
 {
@@ -492,7 +492,9 @@ void Voice::renderChunk (float* L, float* R, int num, const VoiceSettings& s) no
     if (le < ls) std::swap (ls, le);
     const bool loopOn = s.loop && (le - ls) >= minLoop;
     const double loopLen = le - ls;
-    const double fadeLen = loopOn ? std::min ((double) std::clamp (s.loopFade, 0.0f, 1.0f) * loopLen, ls) : 0.0;
+    // Crossfade before the wrap; at least 10 ms (even at X-Fade 0 %) so the wrap never ticks.
+    const double fadeLen = loopOn ? std::min (std::max ((double) std::clamp (s.loopFade, 0.0f, 1.0f) * loopLen,
+                                                        std::min (0.01, 0.5 * loopLen)), ls) : 0.0;
 
     const int chans = m.numChannels;
     if (loopOn)

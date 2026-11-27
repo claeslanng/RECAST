@@ -1,16 +1,16 @@
 #pragma once
 #include "LookAndFeel.h"
 
-#ifndef SPECTRA_VERSION
- #define SPECTRA_VERSION "dev"
+#ifndef RECAST_VERSION
+ #define RECAST_VERSION "dev"
 #endif
-#ifndef SPECTRA_VENDOR
- #define SPECTRA_VENDOR "Claes Lanng Plugins"
+#ifndef RECAST_VENDOR
+ #define RECAST_VENDOR "Claes Lanng Plugins"
 #endif
 
-namespace spectra::ui
+namespace recast::ui
 {
-/** Overlay shown when the SPECTRA logo is clicked. Click anywhere (or press Esc) to close. */
+/** Overlay shown when the RECAST logo is clicked. Click anywhere (or press Esc) to close. */
 class AboutPage : public juce::Component
 {
 public:
@@ -48,11 +48,11 @@ public:
         title.setExtraKerningFactor (0.16f);
         g.setFont (title);
         g.setColour (colours::teal);
-        g.drawText ("SPECTRA", r.removeFromTop (56), Justification::centredLeft);
+        g.drawText ("RECAST", r.removeFromTop (56), Justification::centredLeft);
 
         g.setColour (colours::text);
         g.setFont (FontOptions (17.0f));
-        g.drawText ("Version " SPECTRA_VERSION "   -   by " SPECTRA_VENDOR, r.removeFromTop (26), Justification::centredLeft);
+        g.drawText ("Version " RECAST_VERSION "   -   by " RECAST_VENDOR, r.removeFromTop (26), Justification::centredLeft);
         g.setColour (colours::textDim);
         g.setFont (FontOptions (14.0f));
         g.drawText (String ("Built ") + __DATE__ + "   -   VST3 / Standalone   -   Windows 64-bit", r.removeFromTop (22), Justification::centredLeft);
@@ -60,7 +60,7 @@ public:
 
         AttributedString about;
         about.append ("Additive resynthesis instrument. ", FontOptions (15.0f, Font::bold), colours::text);
-        about.append ("Drop in a sample and SPECTRA splits it into up to 512 sine partials per channel, a shaped noise layer "
+        about.append ("Drop in a sample and RECAST splits it into up to 512 sine partials per channel, a shaped noise layer "
                       "and a short attack transient, then plays it back with oscillators, so you can play it polyphonically, "
                       "stretch it without changing pitch, freeze it, loop it, shift its formants and morph it into a second sound.",
                       FontOptions (15.0f), colours::textDim);

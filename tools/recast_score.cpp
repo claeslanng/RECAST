@@ -1,4 +1,4 @@
-// spectra_score <original.wav> <candidate.wav> : similarity score (0-100) using the metric
+// recast_score <original.wav> <candidate.wav> : similarity score (0-100) using the metric
 // from the Python prototype's common.py (mel + envelope + linear-spectrogram dB errors).
 #include <juce_audio_formats/juce_audio_formats.h>
 #include "shared/Score.h"
@@ -18,7 +18,7 @@ static bool load (AudioFormatManager& fm, const File& f, AudioBuffer<float>& b, 
 
 int main (int argc, char** argv)
 {
-    if (argc != 3) { std::cerr << "usage: spectra_score <original> <candidate>\n"; return 1; }
+    if (argc != 3) { std::cerr << "usage: recast_score <original> <candidate>\n"; return 1; }
     AudioFormatManager fm;
     fm.registerBasicFormats();
     AudioBuffer<float> a, b;
@@ -31,7 +31,7 @@ int main (int argc, char** argv)
     b.setSize (a.getNumChannels(), a.getNumSamples(), true, true);
     if (b.getNumChannels() > 1 && b.getMagnitude (1, 0, b.getNumSamples()) == 0.0f)
         b.copyFrom (1, 0, b, 0, 0, b.getNumSamples());
-    const auto r = spectra::score::Target (a, sra).score (b);
+    const auto r = recast::score::Target (a, sra).score (b);
     std::cout << "score " << String (r.score, 1) << "  (tone " << String (r.tone, 2) << " dB, attack " << String (r.attack, 2)
               << " dB, envelope " << String (r.envelope, 2) << " dB, detail " << String (r.detail, 2) << " dB)\n";
     return 0;

@@ -2,11 +2,11 @@
 #include "LookAndFeel.h"
 #include "SampleSlot.h"
 
-namespace spectra::ui
+namespace recast::ui
 {
 using namespace juce;
 
-PartialMap::PartialMap (SpectraProcessor& p) : proc (p)
+PartialMap::PartialMap (RecastProcessor& p) : proc (p)
 {
     posParam = proc.state.getParameter (param::posStart);
     setMouseCursor (MouseCursor::IBeamCursor);
@@ -125,11 +125,11 @@ void PartialMap::rebuildImage (const Patch& pt)
 
 void PartialMap::refresh()
 {
-    const uint64_t gen = proc.getPatchGeneration (0);
+    const uint64_t gen = proc.getPatchGeneration (focus);
     if (gen != imageGen)
     {
         imageGen = gen;
-        if (auto pt = proc.getPatch (0)) rebuildImage (*pt);
+        if (auto pt = proc.getPatch (focus)) rebuildImage (*pt);
         else image = {};
     }
     repaint();
@@ -140,7 +140,7 @@ void PartialMap::paint (Graphics& g)
     auto r = getLocalBounds().toFloat();
     g.setColour (colours::mapBg);
     g.fillRect (r);
-    auto pt = proc.getPatch (0);
+    auto pt = proc.getPatch (focus);
     if (! image.isValid() || pt == nullptr)
     {
         g.setColour (colours::textDim);
@@ -164,14 +164,25 @@ void PartialMap::paint (Graphics& g)
     }
 
     auto& st = proc.state;
-    const double len = pt->model->lengthSeconds();
+    // Voices report time in sample A; positions are shown as a fraction of the length either way.
+    auto ptA = proc.getPatch (0);
+    const double len = ptA != nullptr ? ptA->model->lengthSeconds() : pt->model->lengthSeconds();
     const bool loopOn = st.getRawParameterValue (param::loop)->load() > 0.5f;
     const bool freeze = st.getRawParameterValue (param::freeze)->load() > 0.5f;
     const float pos = st.getRawParameterValue (param::posStart)->load();
 
     if (loopOn)
     {
-        float ls = st.getRawParameterValue (param::loopStart)->load(), le = st.getRawParameterValue (param::loopEnd)->load();
+        float rawS = st.getRawParameterValue (param::loopStart)->load(), rawE = st.getRawParameterValue (param::loopEnd)->load();
+        if (rawE < rawS) std::swap (rawS, rawE);
+        float ls = proc.effLoopStart.load(), le = proc.effLoopEnd.load();   // after Loop Snap
+        if (std::abs (ls - rawS) > 0.002f || std::abs (le - rawE) > 0.002f)
+        {
+            g.setColour (colours::teal.withAlpha (0.35f));
+            const float dash[] = { 3.0f, 4.0f };
+            for (float fr : { rawS, rawE })
+                g.drawDashedLine (Line<float> (xForTime (fr), 0.0f, xForTime (fr), r.getHeight()), dash, 2, 1.0f);
+        }
         if (le < ls) std::swap (ls, le);
         const float fade = st.getRawParameterValue (param::loopFade)->load();
         const float x0 = xForTime (ls), x1 = xForTime (le);
@@ -227,7 +238,7 @@ void PartialMap::setParam (const char* id, float value)
 
 void PartialMap::mouseDown (const MouseEvent& e)
 {
-    if (proc.getPatch (0) == nullptr) return;
+    if (proc.getPatch (focus) == nullptr) return;
     if (e.mods.isPopupMenu())
     {
         const float frac = (float) fracForX ((float) e.x);
@@ -237,12 +248,14 @@ void PartialMap::mouseDown (const MouseEvent& e)
         m.addItem (3, "Set loop end here");
         const bool loopOn = proc.state.getRawParameterValue (param::loop)->load() > 0.5f;
         m.addItem (4, "Loop", true, loopOn);
+        m.addItem (5, "Find the best loop automatically");
         m.showMenuAsync (PopupMenu::Options().withTargetComponent (this), [this, frac, loopOn] (int r)
         {
             if (r == 1) setParam (param::posStart, frac);
             if (r == 2) setParam (param::loopStart, frac);
             if (r == 3) setParam (param::loopEnd, frac);
             if (r == 4) setParam (param::loop, loopOn ? 0.0f : 1.0f);
+            if (r == 5) proc.findLoop();
         });
         return;
     }
@@ -270,6 +283,6 @@ bool PartialMap::isInterestedInFileDrag (const StringArray& files)
 void PartialMap::filesDropped (const StringArray& files, int, int)
 {
     for (auto& f : files)
-        if (SampleSlot::isAudioFile (f)) { proc.loadSample (0, File (f)); break; }
+        if (SampleSlot::isAudioFile (f)) { proc.loadSample (focus, File (f)); break; }
 }
 }

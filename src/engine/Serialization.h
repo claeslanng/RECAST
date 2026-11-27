@@ -3,7 +3,7 @@
 #include <juce_core/juce_core.h>
 #include <memory>
 
-namespace spectra
+namespace recast
 {
 /** Compact, gzip-compressed binary form of an analysis model, stored in the plugin state so
     projects reopen without the original sample. Amplitudes are 16-bit dB, frequencies are a

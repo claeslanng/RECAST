@@ -3,7 +3,7 @@
 #include <cstring>
 #include <cmath>
 
-namespace spectra::fast
+namespace recast::fast
 {
 /** log2 with ~1e-4 absolute error (enough for envelope lookups). */
 inline float log2 (float x) noexcept
