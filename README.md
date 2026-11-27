@@ -85,4 +85,8 @@ Every release is checked with [pluginval](https://github.com/Tracktion/pluginval
 
 ## Licence
 
-Built with [JUCE](https://juce.com). JUCE 8 is dual-licensed (AGPLv3 or a commercial JUCE licence). Check the JUCE terms before distributing or selling builds.
+Copyright © 2026 Claes Lanng Plugins.
+
+RECAST is free software, released under the **GNU Affero General Public License v3.0** (see [LICENSE](LICENSE)). You may use, study, change and share it. If you distribute it or a modified version (including offering it over a network), you must make the complete source code available under the same licence.
+
+RECAST is built with [JUCE](https://juce.com), which is used here under its AGPLv3 option.
